@@ -28,7 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageVector
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -62,7 +62,7 @@ fun GlobalMarketplaceTab(
     val scope = rememberCoroutineScope()
     val manager = GlobalMarketplaceManager
     val context = androidx.compose.ui.platform.LocalContext.current
-    val homeDir = LocalEnvironmentManager.homeDir(context)
+    val homeDir = LocalEnvironmentManager.getHomeDir(context)
     var selectedCategory by remember { mutableIntStateOf(-1) }
     var searchQuery by remember { mutableStateOf("") }
     var installing by remember { mutableStateOf<String?>(null) }
@@ -214,7 +214,7 @@ private fun MarketplaceItemRow(item: Item, homeDir: File, manager: GlobalMarketp
     }
     val installed = installedAgents.isNotEmpty()
     val scheme = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp), color = cardBg.copy(alpha = 0.82f), border = cardBorder.copy(color = scheme.outlineVariant.copy(alpha = 0.7f))) {
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp), color = cardBg.copy(alpha = 0.82f), border = BorderStroke(cardBorder.width, scheme.outlineVariant.copy(alpha = 0.7f))) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

@@ -95,6 +95,7 @@ object GlobalMarketplaceManager {
         val f = File(homeDir, rel)
         if (!f.exists()) null else f.readText().takeIf { it.isNotBlank() }
     }
+    private fun String?.orBlank(): String = this.orEmpty()
     private suspend fun clearFile(homeDir: File, rel: String) = withContext(Dispatchers.IO) {
         File(homeDir, rel).writeText("")
     }
@@ -159,7 +160,7 @@ object GlobalMarketplaceManager {
 
     /** Install [item] skill into the canonical folder AND every agent's real skills directory. */
     suspend fun installSkill(homeDir: File, item: Item): Outcome = runCatching {
-        val content = if (item.skillMarkdown.isNotBlank()) item.skillMarkdown else fetchText(skillRawUrl(item.source))
+        val content = item.skillMarkdown?.takeIf { it.isNotBlank() } ?: fetchText(skillRawUrl(item.source))
         val id = item.id
         // canonical shared folder
         writeFile(homeDir, "$CANON_SKILL_ROOT/$id/SKILL.md", content)
@@ -170,7 +171,7 @@ object GlobalMarketplaceManager {
         Outcome(Kind.SKILL, id, installedAgents = skillInstalledAgents(homeDir, id))
     }.onFailure { e ->
         Outcome(Kind.SKILL, item.id, error = e.message ?: "Skill install failed")
-    }.getOrElse { it }
+    }.getOrElse { Outcome(Kind.SKILL, item.id, error = it.message ?: "Skill install failed") }
 
     /** Uninstall [id] skill from the canonical folder and every agent's real skills directory. */
     suspend fun uninstallSkill(homeDir: File, id: String): Outcome = runCatching {
@@ -181,7 +182,7 @@ object GlobalMarketplaceManager {
         Outcome(Kind.SKILL, id, installedAgents = skillInstalledAgents(homeDir, id))
     }.onFailure { e ->
         Outcome(Kind.SKILL, id, error = e.message ?: "Skill uninstall failed")
-    }.getOrElse { it }
+    }.getOrElse { Outcome(Kind.SKILL, id, error = it.message ?: "Skill uninstall failed") }
 
     /** Which agents have [id] skill's SKILL.md on disk right now. */
     suspend fun skillInstalledAgents(homeDir: File, id: String): List<String> =
@@ -260,7 +261,7 @@ object GlobalMarketplaceManager {
         Outcome(Kind.MCP, item.id, installedAgents = mcpInstalledAgents(homeDir, item))
     }.onFailure { e ->
         Outcome(Kind.MCP, item.id, error = e.message ?: "MCP install failed")
-    }.getOrElse { it }
+    }.getOrElse { Outcome(Kind.MCP, item.id, error = it.message ?: "MCP install failed") }
 
     /** Uninstall [id] MCP server from every agent's real MCP config file. */
     suspend fun uninstallMcp(homeDir: File, id: String): Outcome = runCatching {
@@ -278,7 +279,7 @@ object GlobalMarketplaceManager {
         Outcome(Kind.MCP, id, installedAgents = mcpInstalledAgents(homeDir, Item(Kind.MCP, id, "", "", "", "", mcp = null)))
     }.onFailure { e ->
         Outcome(Kind.MCP, id, error = e.message ?: "MCP uninstall failed")
-    }.getOrElse { it }
+    }.getOrElse { Outcome(Kind.MCP, id, error = it.message ?: "MCP uninstall failed") }
 
     /** Which agents have [item] (or [id]) in their real MCP config file right now. */
     suspend fun mcpInstalledAgents(homeDir: File, item: Item): List<String> =
@@ -369,7 +370,7 @@ object GlobalMarketplaceManager {
     // ---- TOML MCP config (Codex): [mcp_servers.<id>]
     private fun addMcpToml(content: String, id: String, spec: McpServerSpec): String {
         val sb = StringBuilder(content.trimEnd())
-        if (sb.isNotEmpty() && sb.charAt(sb.length - 1) != '\n') sb.append('\n')
+        if (sb.isNotEmpty() && sb[sb.length - 1] != '\n') sb.append('\n')
         sb.append("\n# Installed by AntiGem Global Marketplace\n")
         sb.append("[mcp_servers.$id]\n")
         if (spec.kind == "http") {
@@ -417,7 +418,7 @@ object GlobalMarketplaceManager {
         }
 
     private fun parseJson(content: String?): JSONObject {
-        val c = content.orBlank()
+        val c = content.orEmpty()
         return if (c.trimStart().startsWith("{")) runCatching { JSONObject(c) }.getOrElse { JSONObject() } else JSONObject()
     }
 
@@ -453,7 +454,7 @@ object GlobalMarketplaceManager {
         Outcome(Kind.PLUGIN, id, installedAgents = pluginInstalledAgents(homeDir, id))
     }.onFailure { e ->
         Outcome(Kind.PLUGIN, item.id, error = e.message ?: "Plugin install failed")
-    }.getOrElse { it }
+    }.getOrElse { Outcome(Kind.PLUGIN, item.id, error = it.message ?: "Plugin install failed") }
 
     /** Uninstall [id] plugin from the canonical folder and Antigravity's real plugins directory. */
     suspend fun uninstallPlugin(homeDir: File, id: String): Outcome = runCatching {
@@ -462,7 +463,7 @@ object GlobalMarketplaceManager {
         Outcome(Kind.PLUGIN, id, installedAgents = pluginInstalledAgents(homeDir, id))
     }.onFailure { e ->
         Outcome(Kind.PLUGIN, id, error = e.message ?: "Plugin uninstall failed")
-    }.getOrElse { it }
+    }.getOrElse { Outcome(Kind.PLUGIN, id, error = it.message ?: "Plugin uninstall failed") }
 
     /** Whether [id] plugin is present on disk (Antigravity plugins dir or canonical folder). */
     suspend fun pluginInstalledAgents(homeDir: File, id: String): List<String> {
@@ -483,7 +484,7 @@ object GlobalMarketplaceManager {
         Outcome(Kind.SKILL, id, installedAgents = skillInstalledAgents(homeDir, id))
     }.onFailure { e ->
         Outcome(Kind.SKILL, githubId(source), error = e.message ?: "Custom skill install failed")
-    }.getOrElse { it }
+    }.getOrElse { Outcome(Kind.SKILL, githubId(source), error = it.message ?: "Custom skill install failed") }
 
     /** Install a custom plugin from a GitHub URL: writes a plugin manifest + fetched source into Antigravity's real plugins dir. */
     suspend fun installCustomPlugin(homeDir: File, source: String): Outcome = runCatching {
@@ -498,13 +499,13 @@ object GlobalMarketplaceManager {
         Outcome(Kind.PLUGIN, id, installedAgents = pluginInstalledAgents(homeDir, id))
     }.onFailure { e ->
         Outcome(Kind.PLUGIN, githubId(source), error = e.message ?: "Custom plugin install failed")
-    }.getOrElse { it }
+    }.getOrElse { Outcome(Kind.PLUGIN, githubId(source), error = it.message ?: "Custom plugin install failed") }
 
     /** Install a custom MCP server (stdio command or HTTP URL). */
     suspend fun installCustomMcp(homeDir: File, id: String, name: String, spec: McpServerSpec): Outcome = runCatching {
         val item = Item(Kind.MCP, id, name, "Custom MCP server ($id)", "custom", "mcp", mcp = spec)
         installMcp(homeDir, item)
-    }.getOrElse { it as Outcome }
+    }.getOrElse { Outcome(Kind.MCP, id, error = it.message ?: "Custom MCP install failed") }
 
     /** Detect whether a custom MCP [id] is already present on disk. */
     suspend fun customMcpInstalled(homeDir: File, id: String): Boolean =
@@ -548,13 +549,12 @@ object GlobalMarketplaceManager {
         }
         var lastErr: Exception? = null
         for (url in candidates) {
-            return@withContext try {
-                fetchText(url).takeIf { it.isNotBlank() } ?: run {
-                    lastErr = Exception("Empty body for $url"); throw lastErr
-                }
+            try {
+                val text = fetchText(url)
+                if (text.isNotBlank()) return@withContext text
+                lastErr = Exception("Empty body for $url")
             } catch (e: Exception) {
                 lastErr = e
-                null as String?
             }
         }
         throw lastErr ?: Exception("Could not fetch any file from $source")

@@ -453,7 +453,7 @@ object JarvisMcp {
                 "jarvis_teams_answer" -> ai.antigem.data.teams.JarvisTeams.answer(args.optString("id"), args.optString("action"), args.optString("text"))
                     .fold({ text(it) }, { error(it.message ?: "failed") })
                 "jarvis_help" -> text((if (textChat) JarvisSkill.commandGuide() else JarvisSkill.guide()) + "\n\n## jarvis_mcp tools\n" + JarvisSkill.catalog())
-                "jarvis_task_start" -> taskStart(args, caller)
+                "jarvis_task_start" -> taskStart(context, args, caller)
                 "jarvis_task_list" -> taskList(args, caller)
                 "jarvis_task_get" -> taskGet(args, caller)
                 "jarvis_task_reply" -> {
@@ -466,7 +466,7 @@ object JarvisMcp {
                 "jarvis_mission_set" -> missionSet(args, caller)
                 "jarvis_mission_update" -> missionUpdate(args, caller)
                 "jarvis_mission_get" -> text(JarvisManagers.brief(caller))
-                "jarvis_team_create" -> teamCreate(args, caller)
+                "jarvis_team_create" -> teamCreate(context, args, caller)
                 "jarvis_team_list" -> teamList(caller)
                 "jarvis_team_delete" -> {
                     val n = args.optString("name").trim()
@@ -535,7 +535,7 @@ object JarvisMcp {
                 "jarvis_get_chat" -> getChat(args)
                 "jarvis_read_chat" -> readChat(args)
                 "jarvis_search_chats" -> searchChats(args)
-                "jarvis_new_chat" -> newChat(args, caller)
+                "jarvis_new_chat" -> newChat(context, args, caller)
                 "jarvis_send_to_chat" -> {
                     val id = resolveId(args) ?: return error("No chat. Give an id.")
                     val m = args.optString("message").trim()
@@ -853,7 +853,7 @@ object JarvisMcp {
         }
     }
 
-    private suspend fun taskStart(args: JSONObject, caller: String): JSONObject {
+    private suspend fun taskStart(context: Context, args: JSONObject, caller: String): JSONObject {
         val goal = args.optString("goal").trim()
         if (goal.isEmpty()) return error("goal is required")
         val teamArg = args.optString("team").trim()
@@ -865,7 +865,7 @@ object JarvisMcp {
         val agent = agentArg(args.optString("agent").ifBlank { team?.agent?.name?.lowercase().orEmpty() })
         if (agent !in vm.enabledAgents.value) return error("${agentName(agent)} is turned off (Settings → Agents).")
         val projectArg = args.optString("project").trim().ifBlank { team?.project.orEmpty() }
-        val projectPath = if (projectArg.isBlank()) defaultJarvisWorkspacePath(appContext) else {
+        val projectPath = if (projectArg.isBlank()) defaultJarvisWorkspacePath(context) else {
             (findProject(projectArg) ?: return error("No project matches \"$projectArg\". Use jarvis_ide_list_projects.")).path
         }
         val modelArg = args.optString("model").trim().ifBlank { if (team != null && team.agent == agent) team.model else "" }
@@ -934,7 +934,7 @@ object JarvisMcp {
         return text("Updated: $changed. ${m.doneCount}/${m.steps.size} steps done.$tail")
     }
 
-    private suspend fun teamCreate(args: JSONObject, caller: String): JSONObject {
+    private suspend fun teamCreate(context: Context, args: JSONObject, caller: String): JSONObject {
         val name = args.optString("name").trim().take(30)
         if (name.isEmpty()) return error("name is required")
         val existing = JarvisManagers.team(caller, name)
@@ -944,7 +944,7 @@ object JarvisMcp {
         val model = if (modelArg.isEmpty()) existing?.takeIf { it.agent == agent }?.model.orEmpty()
         else findModel(modelArg, modelsFor(agent))?.id ?: return error("No ${agent.name.lowercase()} model matches \"$modelArg\".")
         val projectArg = args.optString("project").trim()
-        val project = if (projectArg.isEmpty()) existing?.project?.takeIf { it.isNotBlank() } ?: defaultJarvisWorkspacePath(appContext)
+        val project = if (projectArg.isEmpty()) existing?.project?.takeIf { it.isNotBlank() } ?: defaultJarvisWorkspacePath(context)
         else (findProject(projectArg) ?: return error("No project matches \"$projectArg\".")).path
         val team = JarvisManagers.Team(name, agent, model, args.optString("role").trim().ifBlank { existing?.role.orEmpty() }.take(800), project)
         JarvisManagers.upsertTeam(caller, team)
@@ -1314,15 +1314,15 @@ object JarvisMcp {
         return json(pagedJson("chats", hits.values.toList(), args))
     }
 
-    private suspend fun newChat(args: JSONObject, caller: String): JSONObject {
+    private suspend fun newChat(context: Context, args: JSONObject, caller: String): JSONObject {
         val agent = agentArg(args.optString("agent"))
         val message = args.optString("message").trim()
         if (message.isNotEmpty()) {
-            return taskStart(JSONObject(args.toString()).put("goal", message).put("agent", agent.name.lowercase()), caller)
+            return taskStart(context, JSONObject(args.toString()).put("goal", message).put("agent", agent.name.lowercase()), caller)
         }
         val projectArg = args.optString("project").trim()
         val project = if (projectArg.isBlank()) {
-            val path = defaultJarvisWorkspacePath(appContext)
+            val path = defaultJarvisWorkspacePath(context)
             ProjectItem(java.io.File(path).name, path)
         } else findProject(projectArg) ?: return error("No project matches \"$projectArg\". Use jarvis_ide_list_projects.")
         val model = args.optString("model").trim().takeIf { it.isNotEmpty() }?.let { findModel(it, modelsFor(agent))?.id ?: return error("No $agent model matches \"$it\".") }

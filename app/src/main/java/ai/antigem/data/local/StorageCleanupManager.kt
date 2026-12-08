@@ -101,12 +101,12 @@ object StorageCleanupManager {
             listFiles(context.cacheDir, recursive = true) + listFiles(context.codeCacheDir, recursive = true) +
                 listOf(File(context.filesDir, "webview"), File(context.filesDir, "app_webview"), context.getDir("webview", Context.MODE_PRIVATE))
                     .flatMap { listFiles(it, true) }
-                    .filterNot { it.name == " pak_log" || it.name == "LOCK" || it.name.endsWith(".lock") }
+                    .filterNot { it.file.name == " pak_log" || it.file.name == "LOCK" || it.file.name.endsWith(".lock") }
         },
         Definition("tmp_files", "Temp Files (\$TMPDIR)", "Temporary files that can be recreated", CleanupSafetyLevel.SAFE, true) { context, now ->
             (listFiles(LocalEnvironmentManager.getTmpDir(context), true) + listFiles(File(LocalEnvironmentManager.getHomeDir(context), "tmp"), true))
-                .filter { it.name.endsWith(".tmp", true) || it.name.endsWith(".part", true) || it.parentFile?.name == "tmp" }
-                .filter { now - it.lastModified() >= 60 * 60 * 1000L }
+                .filter { it.file.name.endsWith(".tmp", true) || it.file.name.endsWith(".part", true) || it.file.parentFile?.name == "tmp" }
+                .filter { now - it.file.lastModified() >= 60 * 60 * 1000L }
         },
         Definition("old_logs", "Old Logs & Diagnostics (>7 days)", "Developer and crash logs older than seven days", CleanupSafetyLevel.SAFE, true) { context, now ->
             val roots = listOf(
@@ -115,7 +115,7 @@ object StorageCleanupManager {
                 File(LocalEnvironmentManager.getHomeDir(context), ".codex/log")
             )
             roots.flatMap { listFiles(it, true) }.filter { file ->
-                (file.name.endsWith(".log", true) || file.name.matches(Regex(".+\\.log\\..+"))) && now - file.lastModified() > SEVEN_DAYS
+                (file.file.name.endsWith(".log", true) || file.file.name.matches(Regex(".+\\.log\\..+"))) && now - file.file.lastModified() > SEVEN_DAYS
             }
         },
         Definition("pkg_caches", "Package Manager Caches", "Downloaded packages that package managers can fetch again", CleanupSafetyLevel.REBUILDABLE, false) { context, _ ->
@@ -126,7 +126,7 @@ object StorageCleanupManager {
                 File(LocalEnvironmentManager.getHomeDir(context), ".cache/go-build"),
                 File(LocalEnvironmentManager.getHomeDir(context), ".cache/yarn"),
                 File(LocalEnvironmentManager.getHomeDir(context), ".local/share/pnpm/store")
-            ).flatMap { listFiles(it, true) }.filter { it.name.endsWith(".deb", true) || !it.name.startsWith(".") }
+            ).flatMap { listFiles(it, true) }.filter { it.file.name.endsWith(".deb", true) || !it.file.name.startsWith(".") }
         },
         Definition("build_artifacts", "Project Build & Gradle Caches", "Rebuildable Gradle and project build output", CleanupSafetyLevel.REBUILDABLE, false) { context, _ ->
             val home = LocalEnvironmentManager.getHomeDir(context)
@@ -137,7 +137,7 @@ object StorageCleanupManager {
         Definition("old_backups_tails", "Old Stale Backups & Archives (>30 days)", "Old exported backup archives; active chats are never scanned", CleanupSafetyLevel.OLD_FILES, false) { _, now ->
             val backupDir = File(StoragePaths.defaultBackupDir)
             listFiles(backupDir, false).filter { file ->
-                file.isFile && file.name.matches(Regex("(?i)(chats_backup|backup|export).*\\.(zip|tar|gz|tgz|7z)$")) && now - file.lastModified() > THIRTY_DAYS
+                file.file.isFile && file.file.name.matches(Regex("(?i)(chats_backup|backup|export).*\\.(zip|tar|gz|tgz|7z)$")) && now - file.file.lastModified() > THIRTY_DAYS
             }
         }
     )

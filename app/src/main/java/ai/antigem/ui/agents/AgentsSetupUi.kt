@@ -68,6 +68,7 @@ import ai.antigem.ui.components.toggleRowSemantics
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.SearchableSetting
+import ai.antigem.ui.settings.search.searchableSetting
 import kotlinx.coroutines.launch
 
 private data class AgentOption(val agent: AgentKind, val title: String, val description: String)
