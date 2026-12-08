@@ -868,7 +868,7 @@ class ClaudeChatBackend(
     private fun applyChatDefaults() {
         controlsTouched = false
         val d = chatDefaults
-        _selectedModelId.value = d.model ?: "default"
+        setSelectedModel(prefs.preferredModel.value.ifBlank { d.model ?: "default" })
         _effort.value = d.effort
         _appliedEffort.value = null
         _thinkingEnabled.value = d.thinking

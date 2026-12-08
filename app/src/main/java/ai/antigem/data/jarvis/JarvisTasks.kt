@@ -181,6 +181,8 @@ object JarvisTasks {
     ): Task {
         val text = goal.trim()
         require(text.isNotEmpty()) { "The task needs a goal." }
+        val effectiveProjectPath = projectPath?.takeIf { it.isNotBlank() }
+            ?: JarvisMcp.defaultJarvisWorkspacePath(app)
         // the task chat gets Jarvis' brief and the app's global context (with the user's entries allowed for Jarvis)
         val hiddenNote = listOfNotNull(brief?.takeIf { it.isNotBlank() }, ai.antigem.data.context.GlobalContext.taskBody()).joinToString("\n\n")
         val prompt = (if (hiddenNote.isNotBlank()) PromptExpansion.hidden(hiddenNote) else "") + PromptExpansion.expand(text)
@@ -191,7 +193,7 @@ object JarvisTasks {
                 if (b.state.value.isBlocking || b.state.value == ai.antigem.data.agent.dsh.DshState.CHECKING) b.refreshStatus()
                 if (b.state.value.isBlocking) { b.stop(); error("DeepSeek Harness is not available: ${b.state.value.label}.") }
                 // created in dsh right away (folder and model set), so the task knows its id
-                val id = runCatching { b.createChatNow(projectPath, modelId) }.getOrElse { b.stop(); throw it }
+                val id = runCatching { b.createChatNow(effectiveProjectPath, modelId) }.getOrElse { b.stop(); throw it }
                 effort?.let { b.selectEffort(it) }
                 b.sendMessage(prompt)
                 dshBackends[id] = b
@@ -211,7 +213,7 @@ object JarvisTasks {
                 if (b.state.value.isBlocking) b.refreshStatus()
                 if (b.state.value.isBlocking) { b.stop(); error("Codex is not available: ${b.state.value.label}.") }
                 // Codex gives the chat its id when it is created: create it now so the task knows it
-                val id = runCatching { b.createChatNow(projectPath, modelId) }.getOrElse { b.stop(); throw it }
+                val id = runCatching { b.createChatNow(effectiveProjectPath, modelId) }.getOrElse { b.stop(); throw it }
                 effort?.let { b.selectEffort(it) }
                 b.sendMessage(prompt)
                 codexBackends[id] = b
@@ -233,7 +235,7 @@ object JarvisTasks {
                 b.startNewChat()
                 delay(150)
                 val id = b.currentConversation.value?.id ?: run { b.stop(); error("Could not create the chat") }
-                projectPath?.let { b.setWorkspaceOfNewChat(it) }
+                b.setWorkspaceOfNewChat(effectiveProjectPath)
                 modelId?.takeIf { it.isNotBlank() }?.let { b.selectModel(it) }
                 b.sendMessage(prompt)
                 openCodeBackends[id] = b
@@ -253,7 +255,7 @@ object JarvisTasks {
                 b.startNewChat()
                 delay(150)
                 val id = b.currentConversation.value?.id ?: error("Could not create the chat")
-                projectPath?.let { b.setWorkspaceOfNewChat(it) }
+                b.setWorkspaceOfNewChat(effectiveProjectPath)
                 modelId?.takeIf { it.isNotBlank() }?.let { b.selectModel(it) }
                 effort?.let { b.setEffort(it) }
                 b.sendMessage(prompt)
@@ -273,8 +275,7 @@ object JarvisTasks {
                 val id = UUID.randomUUID().toString()
                 val chosen = modelId?.takeIf { it.isNotBlank() } ?: vm.agyBackend.selectedModelId.value
                 val enum = AgyHubClient.resolveModelEnum(chosen)
-                val ws = projectPath ?: (ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
-                    ?: ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(app).absolutePath)
+                val ws = effectiveProjectPath
                 hub.startCascade(id, enum, if (ws.startsWith("file://")) ws else "file://$ws").getOrThrow()
                 vm.agyBackend.rememberChatModel(id, chosen)
                 hub.sendUserPrompt(id, prompt, enum).getOrThrow()
@@ -285,7 +286,7 @@ object JarvisTasks {
         val task = Task(
             id = id, agent = agent,
             title = title?.trim()?.takeIf { it.isNotEmpty() }?.take(60) ?: shortTitle(text),
-            goal = text.take(600), project = projectPath.orEmpty(), note = "Started",
+            goal = text.take(600), project = effectiveProjectPath, note = "Started",
             owner = JarvisManagers.ownerOrVoice(owner), team = team.trim()
         )
         put(task)

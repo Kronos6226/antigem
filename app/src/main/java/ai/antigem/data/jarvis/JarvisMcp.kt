@@ -865,12 +865,14 @@ object JarvisMcp {
         val agent = agentArg(args.optString("agent").ifBlank { team?.agent?.name?.lowercase().orEmpty() })
         if (agent !in vm.enabledAgents.value) return error("${agentName(agent)} is turned off (Settings → Agents).")
         val projectArg = args.optString("project").trim().ifBlank { team?.project.orEmpty() }
-        val project = if (projectArg.isBlank()) null else findProject(projectArg) ?: return error("No project matches \"$projectArg\". Use jarvis_ide_list_projects.")
+        val projectPath = if (projectArg.isBlank()) defaultJarvisWorkspacePath(appContext) else {
+            (findProject(projectArg) ?: return error("No project matches \"$projectArg\". Use jarvis_ide_list_projects.")).path
+        }
         val modelArg = args.optString("model").trim().ifBlank { if (team != null && team.agent == agent) team.model else "" }
         val model = modelArg.takeIf { it.isNotEmpty() }?.let { findModel(it, modelsFor(agent))?.id ?: return error("No ${agent.name.lowercase()} model matches \"$it\".") }
         val effort = effortArg(args, agent, model).getOrElse { return error(it.message ?: "Unknown effort") }
         val t = JarvisTasks.start(
-            agent, goal, args.optString("title").ifBlank { null }, model, project?.path,
+            agent, goal, args.optString("title").ifBlank { null }, model, projectPath,
             owner = caller, team = team?.name.orEmpty(), brief = subAgentBrief(team), effort = effort
         )
         // work started: the autopilot's patience starts over
@@ -942,7 +944,7 @@ object JarvisMcp {
         val model = if (modelArg.isEmpty()) existing?.takeIf { it.agent == agent }?.model.orEmpty()
         else findModel(modelArg, modelsFor(agent))?.id ?: return error("No ${agent.name.lowercase()} model matches \"$modelArg\".")
         val projectArg = args.optString("project").trim()
-        val project = if (projectArg.isEmpty()) existing?.project.orEmpty()
+        val project = if (projectArg.isEmpty()) existing?.project?.takeIf { it.isNotBlank() } ?: defaultJarvisWorkspacePath(appContext)
         else (findProject(projectArg) ?: return error("No project matches \"$projectArg\".")).path
         val team = JarvisManagers.Team(name, agent, model, args.optString("role").trim().ifBlank { existing?.role.orEmpty() }.take(800), project)
         JarvisManagers.upsertTeam(caller, team)
@@ -1319,7 +1321,10 @@ object JarvisMcp {
             return taskStart(JSONObject(args.toString()).put("goal", message).put("agent", agent.name.lowercase()), caller)
         }
         val projectArg = args.optString("project").trim()
-        val project = if (projectArg.isBlank()) null else findProject(projectArg) ?: return error("No project matches \"$projectArg\". Use jarvis_ide_list_projects.")
+        val project = if (projectArg.isBlank()) {
+            val path = defaultJarvisWorkspacePath(appContext)
+            ProjectItem(java.io.File(path).name, path)
+        } else findProject(projectArg) ?: return error("No project matches \"$projectArg\". Use jarvis_ide_list_projects.")
         val model = args.optString("model").trim().takeIf { it.isNotEmpty() }?.let { findModel(it, modelsFor(agent))?.id ?: return error("No $agent model matches \"$it\".") }
         val effort = effortArg(args, agent, model).getOrElse { return error(it.message ?: "Unknown effort") }
         if (project != null) { IdeDaemonManager.setActiveProject(project); vm.onProjectChanged(project.path) }
@@ -1781,6 +1786,10 @@ object JarvisMcp {
         if (cached.isNotEmpty()) return cached
         return runCatching { IdeDaemonManager.loadProjects(vm.allConversations.value) }.getOrDefault(emptyList())
     }
+
+    internal suspend fun defaultJarvisWorkspacePath(context: Context): String =
+        findProject("Jarvis Workspace")?.path
+            ?: java.io.File(ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context), "Jarvis Workspace").apply { mkdirs() }.absolutePath
 
     private suspend fun findProject(text: String): ProjectItem? {
         val t = text.trim().trimEnd('/').lowercase()

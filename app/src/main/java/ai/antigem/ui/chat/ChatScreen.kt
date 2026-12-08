@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.icons.StreamlineIcon
+import ai.antigem.ui.icons.StreamlineIcons
 import ai.antigem.theme.themeWallpaper
 import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
@@ -1943,6 +1945,10 @@ fun ChatScreen(
                     showSettingsDialog = true
                     scope.launch { drawerState.close() }
                 },
+                onOpenFiles = {
+                    viewModel.requestViewMode("FILES")
+                    scope.launch { drawerState.close() }
+                },
                 // the sidebar stays open: the picker floats over it so the new look shows on the sidebar and the chat
                 onOpenThemes = { showThemePanel = !showThemePanel },
                 pcButton = if (pcConnectEnabled) ({ ai.antigem.ui.pc.PcDrawerButton(onClick = { showPcSheet = true }) }) else null,
@@ -2431,16 +2437,16 @@ fun ChatScreen(
                                             color = ClaudeTerracotta
                                         )
                                     }
-                                    Icon(
-                                        imageVector = when (id) {
-                                            "more" -> Icons.Default.MoreVert
-                                            "run" -> Icons.Outlined.PlayCircle
-                                            "ide" -> Icons.Outlined.Code
-                                            "terminal" -> Icons.Outlined.Terminal
-                                            "browser" -> Icons.Outlined.Language
-                                            "notes" -> Icons.Outlined.EditNote
-                                            "files" -> Icons.Outlined.FolderOpen
-                                            else -> Icons.Outlined.AddComment
+                                    StreamlineIcon(
+                                        icon = when (id) {
+                                            "more" -> StreamlineIcons.MoreVert
+                                            "run" -> StreamlineIcons.PlayArrow
+                                            "ide" -> StreamlineIcons.Code
+                                            "terminal" -> StreamlineIcons.Terminal
+                                            "browser" -> StreamlineIcons.Language
+                                            "notes" -> StreamlineIcons.Note
+                                            "files" -> StreamlineIcons.FolderOpen
+                                            else -> StreamlineIcons.Add
                                         },
                                         contentDescription = when (id) {
                                             "ide" -> L.chat.screen.openIde
@@ -2478,8 +2484,7 @@ fun ChatScreen(
                     navigationIcon = {
                         if (conversationBackStack.isNotEmpty()) {
                             IconButton(onClick = navigateBackConversation) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                StreamlineIcon(StreamlineIcons.ArrowBack,
                                     contentDescription = L.common.back,
                                     tint = MaterialTheme.colorScheme.onSurface
                                 )
@@ -2491,8 +2496,7 @@ fun ChatScreen(
                                     ai.antigem.ui.onboarding.FirstSetup.dismissMenuTip()
                                     scope.launch { drawerState.open() }
                                 }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Menu,
+                                    StreamlineIcon(StreamlineIcons.Menu,
                                         contentDescription = L.chat.screen.openDrawer,
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
@@ -2504,15 +2508,13 @@ fun ChatScreen(
                         // Browser, Terminal and the IDE are in the floating switcher (always on)
                         if (isInFloatingWindow) {
                             IconButton(onClick = onMinimizeWindow) {
-                                Icon(
-                                    imageVector = Icons.Default.Remove,
+                                StreamlineIcon(StreamlineIcons.Remove,
                                     contentDescription = L.chat.screen.minimizeToBubble,
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                                 )
                             }
                             IconButton(onClick = onOpenFullScreen) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                StreamlineIcon(StreamlineIcons.OpenInNew,
                                     contentDescription = L.chat.screen.openFullScreen,
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                                 )
@@ -2684,8 +2686,7 @@ fun ChatScreen(
                                 },
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
+                                StreamlineIcon(StreamlineIcons.Refresh,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -3426,8 +3427,7 @@ fun ChatScreen(
                                     onClick = { viewModel.retryConnections() },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
+                                    StreamlineIcon(StreamlineIcons.Refresh,
                                         contentDescription = null,
                                         modifier = Modifier.size(13.dp),
                                         tint = MaterialTheme.colorScheme.error
@@ -4194,7 +4194,7 @@ fun ChatScreen(
                                 }
                                 .padding(horizontal = 6.dp, vertical = 6.dp)
                         ) {
-                            Icon(androidx.compose.material.icons.Icons.Outlined.History, null, tint = ai.antigem.theme.AppColors.info, modifier = Modifier.size(18.dp))
+                            StreamlineIcon(StreamlineIcons.History, null, tint = ai.antigem.theme.AppColors.info, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(L.chat.screen.putFilesBackTooUseThis, fontSize = 13.5.sp, color = ai.antigem.theme.AppColors.info)
                         }
@@ -4833,8 +4833,7 @@ fun ChatToastBanner(
                 onClick = onDismiss,
                 modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(24.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
+                StreamlineIcon(StreamlineIcons.Close,
                     contentDescription = L.common.dismiss,
                     tint = textColor.copy(alpha = 0.6f),
                     modifier = Modifier.size(16.dp)

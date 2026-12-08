@@ -107,6 +107,8 @@ import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.components.a11yMinTouchTarget
 import ai.antigem.ui.components.talkBackFocusMark
+import ai.antigem.ui.icons.StreamlineIcon
+import ai.antigem.ui.icons.StreamlineIcons
 
 /**
  * The Settings pages. A new entry is found by Settings search on its own (title and subtitle). A new ROW on any page is
@@ -703,7 +705,7 @@ fun SettingsDialog(
                     // the main page has the search field itself
                     if (currentSection != SettingsSection.MAIN) {
                         IconButton(onClick = { searchOpen = true }) {
-                            Icon(Icons.Outlined.Search, L.settings.search.searchSettings, tint = MaterialTheme.colorScheme.onSurface)
+                            StreamlineIcon(StreamlineIcons.Search, L.settings.search.searchSettings, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), accentTint = MaterialTheme.colorScheme.primary)
                         }
                     }
                     TextButton(onClick = { leave(onDismiss) }) {
@@ -1335,7 +1337,7 @@ private fun MainSettingsMenu(
     SettingsRowList(
         scrollState = scrollState,
         cardBg = cardBg,
-        header = onSearch?.let { open -> { ai.antigem.ui.settings.search.SettingsSearchPill(open) } },
+        header = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { onSearch?.let { ai.antigem.ui.settings.search.SettingsSearchPill(it) }; StorageCleanupCard() } },
         groups = listOf(
             listOf(
                 row(SettingsSection.THEMES, Icons.Outlined.Palette, c.accentPink, ai.antigem.theme.ThemeManager.current.name),
@@ -2761,7 +2763,7 @@ private fun AppearanceSubScreen(
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = ClaudeTerracotta)
                 ) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    StreamlineIcon(StreamlineIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), accentTint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(L.settings.dialog.resetScreenPositionToRightCenter, fontSize = 12.sp)
                 }
@@ -6284,7 +6286,7 @@ private fun ProjectsBackupRestoreDialog(
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = L.common.close, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        StreamlineIcon(StreamlineIcons.Close, contentDescription = L.common.close, tint = MaterialTheme.colorScheme.onSurfaceVariant, accentTint = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -6666,7 +6668,7 @@ private fun ProjectsBackupRestoreDialog(
                             singleLine = true,
                             trailingIcon = {
                                 IconButton(onClick = { filePickerLauncher.launch("*/*") }) {
-                                    Icon(Icons.Outlined.FolderOpen, contentDescription = L.settings.dialog.chooseFile, tint = ClaudeTerracotta)
+                                    StreamlineIcon(StreamlineIcons.FolderOpen, contentDescription = L.settings.dialog.chooseFile, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), accentTint = ClaudeTerracotta)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -6985,7 +6987,7 @@ private fun ScriptExecutionDialog(
 
                     if (!isRunning) {
                         IconButton(onClick = onDismiss, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = L.common.close, modifier = Modifier.size(18.dp))
+                            StreamlineIcon(StreamlineIcons.Close, contentDescription = L.common.close, modifier = Modifier.size(18.dp), accentTint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -7188,7 +7190,7 @@ private fun CommandExecutionDialog(
 
                     if (!isRunning) {
                         IconButton(onClick = onDismiss, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = L.common.close, modifier = Modifier.size(18.dp))
+                            StreamlineIcon(StreamlineIcons.Close, contentDescription = L.common.close, modifier = Modifier.size(18.dp), accentTint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -7444,7 +7446,7 @@ private fun DataProtectionSubScreen(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
+                        StreamlineIcon(StreamlineIcons.Settings, contentDescription = null, modifier = Modifier.size(15.dp), accentTint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(L.settings.dialog.openSystemDeviceAdminAppsList, fontSize = 12.5.sp)
                     }
@@ -7559,7 +7561,7 @@ private fun DataProtectionSubScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Outlined.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
+                    StreamlineIcon(StreamlineIcons.Storage, contentDescription = null, modifier = Modifier.size(16.dp), accentTint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(L.settings.dialog.openSpaceManagerPreview, fontSize = 13.sp)
                 }
@@ -7743,7 +7745,7 @@ private fun CommandsSubScreen(
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            StreamlineIcon(StreamlineIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), accentTint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(L.settings.dialog.retryConnection, fontWeight = FontWeight.Bold)
                         }
@@ -8300,7 +8302,7 @@ private fun CommandsSubScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    StreamlineIcon(StreamlineIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp), accentTint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(L.settings.dialog.addRule, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }

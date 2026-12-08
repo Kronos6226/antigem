@@ -27,6 +27,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.icons.StreamlineIcon
+import ai.antigem.ui.icons.StreamlineIcons
 
 /**
  * One row of a settings list: an icon in a soft colored square, the title, an optional short value on the right
@@ -102,7 +104,18 @@ private fun SettingsRow(item: SettingsRowItem) {
             Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(item.tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(item.icon, null, tint = item.tint, modifier = Modifier.size(19.dp))
+            val streamline = StreamlineIcons.forMaterialName(item.icon.name.substringAfterLast('.'))
+            if (streamline != null) {
+                StreamlineIcon(
+                    streamline,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                    accentTint = item.tint
+                )
+            } else {
+                Icon(item.icon, null, tint = item.tint, modifier = Modifier.size(19.dp))
+            }
         }
         Spacer(Modifier.width(14.dp))
         Text(

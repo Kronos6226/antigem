@@ -35,7 +35,13 @@ jobs:
       - name: Run unit tests & build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests "ai.antigem.ui.drawer.ChatHistoryMultiSelectTest" :app:assembleDebug
+          ./gradlew :app:testDebugUnitTest \
+            --tests "ai.antigem.ui.drawer.ChatHistoryMultiSelectTest" \
+            --tests "ai.antigem.data.agent.agy.AgyQuotaHelperTest" \
+            --tests "ai.antigem.data.codex.CodexAccountsTest" \
+            --tests "ai.antigem.ui.icons.StreamlineIconsTest" \
+            --tests "ai.antigem.ui.settings.ManageSpaceCleanupPolicyTest" \
+            :app:assembleDebug
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

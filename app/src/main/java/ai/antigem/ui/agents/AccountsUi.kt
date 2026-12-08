@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material3.AlertDialog
@@ -67,6 +66,8 @@ import ai.antigem.ui.drawer.parseProfileAvatarModel
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.components.a11yMinTouchTarget
+import ai.antigem.ui.icons.StreamlineIcon
+import ai.antigem.ui.icons.StreamlineIcons
 
 /**
  * "Sign out of [agentName]?" with Sign out / Cancel, shown before every agent sign-out (a sign-out button can appear right
@@ -227,6 +228,7 @@ fun AccountsDialog(
     codexFacts: List<String> = emptyList(),
     onCodexSignOut: () -> Unit = {},
     onCodexSettings: () -> Unit = {},
+    onCodexSwitch: () -> Unit = {},
     dsh: AgentStatusEntry? = null,
     /** Version, default provider. */
     dshFacts: List<String> = emptyList(),
@@ -236,6 +238,7 @@ fun AccountsDialog(
     var confirmSignOut by remember { mutableStateOf<AgentKind?>(null) }
     // Antigravity saved accounts (save / switch / add / delete) in a popup, without going through Settings
     var showAgyAccounts by remember { mutableStateOf(false) }
+    var showCodexAccounts by remember { mutableStateOf(false) }
     // `agy --version`, asked from the bridge (this phone's or the server's) each time the dialog opens
     val agyCli by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsState()
     LaunchedEffect(Unit) { ai.antigem.data.remote.BridgeInfo.refreshAgyCli() }
@@ -253,7 +256,12 @@ fun AccountsDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(L.agents.accountsUi.accounts, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = onDismiss, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(30.dp)) {
-                        Icon(Icons.Outlined.Close, L.common.close, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                        StreamlineIcon(
+                            StreamlineIcons.Close,
+                            L.common.close,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            accentTint = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -334,13 +342,18 @@ fun AccountsDialog(
 
                 codex?.let { entry ->
                     if (agy != null || claude != null || openCode != null) Spacer(Modifier.height(12.dp))
-                    CodexAccountSection(entry, codexEmail, codexFacts, { confirmSignOut = AgentKind.CODEX }, onCodexSettings, onDismiss)
+                    CodexAccountSection(entry, codexEmail, codexFacts, { confirmSignOut = AgentKind.CODEX }, onCodexSettings, { showCodexAccounts = true; onCodexSwitch() }, onDismiss)
                 }
 
                 dsh?.let { entry ->
                     if (agy != null || claude != null || openCode != null || codex != null) Spacer(Modifier.height(12.dp))
                     DshAccountSection(entry, dshFacts, onDshSettings, onDismiss)
                 }
+
+                Spacer(Modifier.height(12.dp))
+                val fallbackContext = androidx.compose.ui.platform.LocalContext.current
+                remember { ai.antigem.data.preferences.UsageFallbackManager.init(fallbackContext) }
+                UsageFallbackCard()
             }
         }
     }
@@ -356,6 +369,16 @@ fun AccountsDialog(
                     // same card as Settings > Antigravity > Account & CLI: save, switch, add, delete, with its prompts
                     AgyAccountsCard(agy, agyAuth)
                     TextButton(onClick = { showAgyAccounts = false }, modifier = Modifier.align(Alignment.End)) { Text(L.common.close) }
+                }
+            }
+        }
+    }
+    if (showCodexAccounts) {
+        Dialog(onDismissRequest = { showCodexAccounts = false }) {
+            Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp)) {
+                    CodexAccountsCard()
+                    TextButton(onClick = { showCodexAccounts = false }, modifier = Modifier.align(Alignment.End)) { Text(L.common.close) }
                 }
             }
         }
@@ -389,6 +412,7 @@ private fun CodexAccountSection(
     facts: List<String>,
     onSignOut: () -> Unit,
     onSettings: () -> Unit,
+    onSwitch: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AccountSection(
@@ -412,6 +436,7 @@ private fun CodexAccountSection(
             onSettings()
             onDismiss()
         }
+        SectionButton(L.agents.agyAccountsUi.switch, Icons.Outlined.SwitchAccount) { onSwitch() }
     }
 }
 
@@ -535,7 +560,7 @@ private fun SectionButton(
     primary: Color? = null,
     onClick: () -> Unit
 ) {
-    val color = when {
+    val contentColor = when {
         danger -> ai.antigem.theme.AppColors.danger
         primary != null -> primary
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
@@ -548,9 +573,20 @@ private fun SectionButton(
     }
     TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
         icon?.let {
-            Icon(it, null, tint = color, modifier = Modifier.size(15.dp))
+            val spec = StreamlineIcons.forMaterialName(it.name.substringAfterLast('.'))
+            if (spec != null) {
+                StreamlineIcon(
+                    spec,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = contentColor,
+                    accentTint = if (danger) contentColor else MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Icon(it, null, tint = contentColor, modifier = Modifier.size(15.dp))
+            }
             Spacer(Modifier.width(5.dp))
         }
-        Text(text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = color)
+        Text(text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = contentColor)
     }
 }

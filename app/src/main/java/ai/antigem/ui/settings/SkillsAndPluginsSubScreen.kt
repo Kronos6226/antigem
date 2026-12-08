@@ -1,5 +1,8 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.icons.StreamlineIcon
+import ai.antigem.ui.icons.StreamlineIcons
+
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -154,7 +157,7 @@ fun SkillsAndPluginsSubScreen(
                     onClick = { selectedTab = 0 },
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Outlined.Psychology, contentDescription = null, modifier = Modifier.size(16.dp))
+                            StreamlineIcon(StreamlineIcons.Psychology, contentDescription = null, modifier = Modifier.size(16.dp), accentTint = MaterialTheme.colorScheme.primary)
                             Text("Skills (${skills.size})", fontSize = 13.sp, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
@@ -164,7 +167,7 @@ fun SkillsAndPluginsSubScreen(
                     onClick = { selectedTab = 1 },
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Outlined.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
+                            StreamlineIcon(StreamlineIcons.Extension, contentDescription = null, modifier = Modifier.size(16.dp), accentTint = MaterialTheme.colorScheme.primary)
                             Text("Plugins (${installedPlugins.size})", fontSize = 13.sp, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
@@ -175,8 +178,19 @@ fun SkillsAndPluginsSubScreen(
                     modifier = Modifier.searchableSetting(SettingsSection.SKILLS_PLUGINS, L.settings.skillsAndPlugins.store, keywords = "google official plugins catalog marketplace"),
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                            StreamlineIcon(StreamlineIcons.Storefront, contentDescription = null, modifier = Modifier.size(16.dp), accentTint = MaterialTheme.colorScheme.primary)
                             Text(L.settings.skillsAndPlugins.store, fontSize = 13.sp, fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                )
+                Tab(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    modifier = Modifier.searchableSetting(SettingsSection.SKILLS_PLUGINS, L.settings.marketplace.title, keywords = "global marketplace plugins mcp skills install"),
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StreamlineIcon(StreamlineIcons.Storefront, contentDescription = null, modifier = Modifier.size(16.dp), accentTint = MaterialTheme.colorScheme.primary)
+                            Text(L.settings.marketplace.title, fontSize = 13.sp, fontWeight = if (selectedTab == 3) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
                 )
@@ -228,6 +242,12 @@ fun SkillsAndPluginsSubScreen(
                     installingPluginId = installingGooglePluginId,
                     onRefresh = onRefreshGooglePlugins,
                     onInstall = onInstallGooglePlugin
+                )
+                3 -> GlobalMarketplaceTab(
+                    onRefreshSkills = onRefreshSkills,
+                    onRefreshInstalledPlugins = onRefreshInstalledPlugins,
+                    cardBg = cardBg,
+                    cardBorder = cardBorder
                 )
             }
         }
@@ -342,7 +362,7 @@ private fun SkillsTabView(
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp, color = GeminiBlue)
                 } else {
-                    Icon(Icons.Default.Refresh, contentDescription = L.common.refresh, modifier = Modifier.size(18.dp))
+                    StreamlineIcon(StreamlineIcons.Refresh, contentDescription = L.common.refresh, modifier = Modifier.size(18.dp), accentTint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -580,7 +600,7 @@ private fun InstalledPluginsTabView(
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp, color = GeminiBlue)
                 } else {
-                    Icon(Icons.Default.Refresh, contentDescription = L.common.refresh, modifier = Modifier.size(18.dp))
+                    StreamlineIcon(StreamlineIcons.Refresh, contentDescription = L.common.refresh, modifier = Modifier.size(18.dp), accentTint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -853,7 +873,7 @@ private fun GooglePluginsStoreTabView(
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp, color = GeminiBlue)
                 } else {
-                    Icon(Icons.Default.Refresh, contentDescription = L.common.refresh, modifier = Modifier.size(18.dp))
+                    StreamlineIcon(StreamlineIcons.Refresh, contentDescription = L.common.refresh, modifier = Modifier.size(18.dp), accentTint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -985,7 +1005,7 @@ private fun GoogleCatalogPluginCard(
                         if (isInstalling) {
                             CircularProgressIndicator(modifier = Modifier.size(14.dp).semantics { contentDescription = L.common.installing }, strokeWidth = 2.dp, color = Color.White)
                         } else {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                            StreamlineIcon(StreamlineIcons.Download, contentDescription = null, modifier = Modifier.size(14.dp), accentTint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(L.common.install, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1081,7 +1101,7 @@ fun SkillDetailMarkdownDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = L.common.close)
+                        StreamlineIcon(StreamlineIcons.Close, contentDescription = L.common.close, accentTint = MaterialTheme.colorScheme.primary)
                     }
                 }
 

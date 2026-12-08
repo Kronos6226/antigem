@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -38,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
@@ -64,6 +68,7 @@ import ai.antigem.ui.components.toggleRowSemantics
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.SearchableSetting
+import kotlinx.coroutines.launch
 
 private data class AgentOption(val agent: AgentKind, val title: String, val description: String)
 
@@ -122,7 +127,7 @@ private fun unavailable(agent: AgentKind): Unavailable? {
  * agents run) can't run yet is greyed out: tapping it says why (one already on can still be turned off).
  */
 @Composable
-fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, modifier: Modifier = Modifier, allowEmpty: Boolean = false) {
+fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, modifier: Modifier = Modifier, allowEmpty: Boolean = false, showPreferredModel: Boolean = false) {
     var explain by remember { mutableStateOf<Pair<String, Unavailable>?>(null) }
     explain?.let { (title, why) ->
         AlertDialog(
@@ -134,6 +139,26 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AGENT_OPTIONS.forEach { option ->
+            val app = LocalContext.current.applicationContext as android.app.Application
+            val vm = remember(app) { ai.antigem.ui.chat.ChatViewModelHolder.get(app) }
+            val models = when (option.agent) {
+                AgentKind.AGY -> vm.agyBackend.enabledModels.collectAsState().value
+                AgentKind.CLAUDE -> vm.claudeBackend.availableModels.collectAsState().value
+                AgentKind.OPENCODE -> vm.openCodeBackend.availableModels.collectAsState().value
+                AgentKind.CODEX -> vm.codexBackend.availableModels.collectAsState().value
+                AgentKind.DSH -> vm.dshBackend.availableModels.collectAsState().value
+                else -> emptyList()
+            }
+            val storedModel = when (option.agent) {
+                AgentKind.AGY -> vm.authPreferences.preferredModelId.collectAsState(initial = null).value.orEmpty()
+                AgentKind.CLAUDE -> vm.claudePrefs.preferredModel.collectAsState().value
+                AgentKind.OPENCODE -> vm.openCodePrefs.model.collectAsState().value
+                AgentKind.CODEX -> vm.codexPrefs.model.collectAsState().value
+                AgentKind.DSH -> vm.dshPrefs.model.collectAsState().value
+                else -> ""
+            }
+            var showModelPicker by remember(option.agent) { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
             val isOn = option.agent in selected
             val accent = option.agent.accent()
             val blocked = unavailable(option.agent)?.takeIf { !isOn }
@@ -159,6 +184,59 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
                     Column(Modifier.weight(1f)) {
                         Text(option.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text(blocked?.label ?: option.description, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
+                        if (showPreferredModel && option.agent != AgentKind.LOCAL) {
+                            Spacer(Modifier.height(8.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
+                            Spacer(Modifier.height(7.dp))
+                            Surface(
+                                onClick = { showModelPicker = true },
+                                enabled = models.isNotEmpty(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                                    .searchableSetting(SettingsSection.AGENTS, L.settings.agents.preferredModel, hint = L.settings.agents.preferredModelDesc)
+                                    .semantics { this.role = Role.Button }
+                            ) {
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                    Text(L.settings.agents.preferredModel, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f))
+                                    val model = models.firstOrNull { it.id == storedModel || it.key == storedModel }
+                                    Text(
+                                        model?.let { "${it.id.substringBeforeLast('/', "Default")} / ${it.displayName.ifBlank { it.id }}" }
+                                            ?: storedModel.ifBlank { "Use agent default" },
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (showModelPicker) AlertDialog(
+                                onDismissRequest = { showModelPicker = false },
+                                title = { Text(L.settings.agents.preferredModel) },
+                                text = {
+                                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                                        models.forEach { model ->
+                                            TextButton(onClick = {
+                                                showModelPicker = false
+                                                when (option.agent) {
+                                                    AgentKind.AGY -> scope.launch { vm.authPreferences.savePreferredModel(model.id, model.key, model.displayName) }
+                                                    AgentKind.CLAUDE -> vm.claudePrefs.setPreferredModel(model.id)
+                                                    AgentKind.OPENCODE -> vm.openCodePrefs.setModel(model.id)
+                                                    AgentKind.CODEX -> vm.codexPrefs.setModel(model.id)
+                                                    AgentKind.DSH -> vm.dshPrefs.setModel(model.id)
+                                                    else -> Unit
+                                                }
+                                            }, modifier = Modifier.fillMaxWidth()) {
+                                                Column(Modifier.fillMaxWidth()) {
+                                                    Text(model.displayName.ifBlank { model.id }, maxLines = 1)
+                                                    Text(model.id, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = { TextButton(onClick = { showModelPicker = false }) { Text(L.common.cancel) } }
+                            )
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     Box(
@@ -207,7 +285,7 @@ fun AgentsSettingsPage(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
         )
         Spacer(Modifier.height(14.dp))
-        AgentSelector(selected, { selected = it })
+        AgentSelector(selected, { selected = it }, showPreferredModel = true)
         Spacer(Modifier.height(18.dp))
         Button(
             onClick = { confirm = true },

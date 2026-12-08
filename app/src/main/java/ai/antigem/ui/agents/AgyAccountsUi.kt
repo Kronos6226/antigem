@@ -1,7 +1,10 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.icons.StreamlineIcon
+import ai.antigem.ui.icons.StreamlineIcons
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.agent.agy.AgyQuotaHelper
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +31,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +59,11 @@ import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.components.a11yMinTouchTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import android.content.Intent
+import android.net.Uri
 
 /** A question before an action: what is asked and what each answer does. */
 private class AccountsAsk(val title: String, val text: String, val confirm: String, val destructive: Boolean = false,
@@ -74,6 +87,13 @@ fun AgyAccountsCard(
     var ask by remember { mutableStateOf<AccountsAsk?>(null) }
     // Add account: once agy shows signed out, Google sign-in starts on its own
     var signInWhenSignedOut by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var quotas by remember { mutableStateOf<Map<String, AgyQuotaHelper.AccountQuota>>(emptyMap()) }
+    var quotaBusy by remember { mutableStateOf(false) }
+    var addAuth by remember { mutableStateOf<AgyQuotaHelper.AuthUrl?>(null) }
+    var callbackText by remember { mutableStateOf("") }
+    var addError by remember { mutableStateOf<String?>(null) }
 
     // the list follows the signed-in account (switches from here, the mini app, a terminal or a new sign-in)
     LaunchedEffect(auth.isLoggedIn, auth.email) {
@@ -84,6 +104,27 @@ fun AgyAccountsCard(
                 if (err == null) AppToastHelper.showToast(L.agents.agyAccountsUi.savedValue(auth.email.ifBlank { L.agents.agyAccountsUi.thisAccount }), ChatToastType.SUCCESS)
             }
         }
+    }
+    fun refreshQuotas() {
+        if (quotaBusy) return
+        quotaBusy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { AgyQuotaHelper.fetchQuotas(context) }
+            quotas = result.associateBy { it.email.lowercase() }
+            quotaBusy = false
+        }
+    }
+    LaunchedEffect(state?.accounts) { if (state?.accounts?.isNotEmpty() == true) refreshQuotas() }
+    fun beginSaveOnly() {
+        addError = null
+        runCatching { AgyQuotaHelper.buildSaveOnlyAuthUrl(context) }
+            .onSuccess { authUrl ->
+                addAuth = authUrl
+                callbackText = ""
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { addError = it.message ?: "Could not open browser" }
+            }
+            .onFailure { addError = it.message ?: "Could not configure account sign-in" }
     }
     LaunchedEffect(entry?.isSignedOut, signInWhenSignedOut) {
         if (signInWhenSignedOut && entry?.isSignedOut == true) {
@@ -193,6 +234,16 @@ fun AgyAccountsCard(
                                     if (acc.active) L.agents.agyAccountsUi.signedInNow else L.agents.agyAccountsUi.lastUsedFormataccounttime(formatAccountTime(acc.usedAt.takeIf { it > 0 } ?: acc.savedAt)),
                                     fontSize = 11.5.sp, color = if (acc.active) MaterialTheme.colorScheme.primary else subtle
                                 )
+                                val aq = quotas[acc.email.lowercase()]
+                                aq?.quota?.let { q ->
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${q.remainingPercent}% remaining", fontSize = 10.5.sp, color = subtle)
+                                        Spacer(Modifier.width(6.dp))
+                                        LinearProgressIndicator(progress = { q.remainingPercent / 100f }, modifier = Modifier.weight(1f).height(4.dp))
+                                    }
+                                    q.resetTime?.let { Text("Resets ${formatResetTime(it)}", fontSize = 10.sp, color = subtle) }
+                                } ?: aq?.error?.let { Text("Quota unavailable", fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
                             }
                             if (acc.active) {
                                 Text(L.common.active, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 8.dp))
@@ -208,7 +259,7 @@ fun AgyAccountsCard(
                                     onConfirm = { AgyAccounts.delete(acc.email) { err -> if (err != null) failed(err) } }
                                 )
                             }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(34.dp)) {
-                                Icon(Icons.Outlined.Delete, contentDescription = L.agents.agyAccountsUi.deleteSavedCopy, tint = subtle, modifier = Modifier.size(18.dp))
+                                StreamlineIcon(StreamlineIcons.Delete, contentDescription = L.agents.agyAccountsUi.deleteSavedCopy, tint = subtle, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -219,11 +270,39 @@ fun AgyAccountsCard(
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(enabled = !busy, onClick = { addAccount() }) { Text(L.agents.agyAccountsUi.addAccount) }
+                        OutlinedButton(enabled = !busy, onClick = { beginSaveOnly() }) { Text("Save another account (keep active)") }
+                        TextButton(enabled = !quotaBusy, onClick = { refreshQuotas() }) { Text(if (quotaBusy) "Refreshing…" else "Refresh quota") }
                         if (error != null) Text(error.orEmpty(), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
             }
         }
+    }
+
+    addAuth?.let { authUrl ->
+        AlertDialog(
+            onDismissRequest = { addAuth = null },
+            title = { Text("Save another account") },
+            text = {
+                Column {
+                    Text("Sign in in the browser, then paste the localhost callback URL or authorization code here.")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = callbackText, onValueChange = { callbackText = it }, label = { Text("Callback URL or code") }, singleLine = false)
+                    addError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = callbackText.isNotBlank(), onClick = {
+                    addAuth = null
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { AgyQuotaHelper.finishSaveOnlyOAuth(context, callbackText, authUrl.codeVerifier) } }
+                            .onSuccess { email -> AgyAccounts.refresh(); AppToastHelper.showToast("Saved $email; active account unchanged", ChatToastType.SUCCESS) }
+                            .onFailure { addError = it.message ?: "Could not save account" }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { addAuth = null }) { Text(L.common.cancel) } }
+        )
     }
 
     ask?.let { a ->
@@ -250,3 +329,7 @@ fun AgyAccountsCard(
 
 private fun formatAccountTime(ms: Long): String =
     if (ms <= 0) "—" else java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
+
+private fun formatResetTime(value: String): String = runCatching {
+    java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(java.time.Instant.parse(value).toEpochMilli()))
+}.getOrDefault(value)

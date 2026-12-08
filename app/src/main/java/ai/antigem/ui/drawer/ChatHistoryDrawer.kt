@@ -1,5 +1,7 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.ui.icons.StreamlineIcon
+import ai.antigem.ui.icons.StreamlineIcons
 import ai.antigem.theme.pageWallpaper
 import ai.antigem.data.clipboard.SafeClipboard
 import ai.antigem.ui.components.accent
@@ -145,6 +147,7 @@ fun ChatHistoryDrawer(
     onTerminateInstance: (String) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
+    onOpenFiles: (() -> Unit)? = null,
     /** Opens the floating theme picker (a palette button next to Settings; hidden when null). */
     onOpenThemes: (() -> Unit)? = null,
     /** Connect to PC's button next to Themes (only while the feature is on; null hides it). */
@@ -748,7 +751,7 @@ fun ChatHistoryDrawer(
         ) {
             // ---------------- header: normal bar vs multi-select bar ----------------
             @Composable
-            fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, active: Boolean, onClick: () -> Unit) {
+            fun HeaderIcon(icon: ai.antigem.ui.icons.DuotoneIconSpec, description: String, active: Boolean, onClick: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .a11yMinTouchTarget(LocalTalkBackOn.current)
@@ -758,8 +761,8 @@ fun ChatHistoryDrawer(
                         .clickable(onClick = onClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = icon,
+                    StreamlineIcon(
+                        icon = icon,
                         contentDescription = description,
                         tint = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         modifier = Modifier.size(19.dp)
@@ -774,7 +777,7 @@ fun ChatHistoryDrawer(
                         .padding(start = 0.dp, top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HeaderIcon(Icons.Default.Close, L.common.close, active = false) {
+                    HeaderIcon(StreamlineIcons.Close, L.common.close, active = false) {
                         isSelectionMode = false
                         selectedChatIds = emptySet()
                     }
@@ -804,7 +807,7 @@ fun ChatHistoryDrawer(
                     if (selectedChatIds.size == 1) {
                         val singleConv = allKnownConversations.firstOrNull { it.id in selectedChatIds }
                         if (singleConv != null && conversationHasActions(singleConv)) {
-                            HeaderIcon(Icons.Default.MoreVert, L.drawer.chatHistoryDrawer.moreActions, active = false) {
+                            HeaderIcon(StreamlineIcons.MoreVert, L.drawer.chatHistoryDrawer.moreActions, active = false) {
                                 singleSelectedActionsTarget = singleConv
                             }
                         }
@@ -845,18 +848,18 @@ fun ChatHistoryDrawer(
 
                     // Multi-select chats for bulk deletion
                     if (visibleDeletableIds.isNotEmpty()) {
-                        HeaderIcon(Icons.Outlined.Checklist, L.drawer.chatHistoryDrawer.selectChats, active = false) {
+                        HeaderIcon(StreamlineIcons.CheckBox, L.drawer.chatHistoryDrawer.selectChats, active = false) {
                             isSelectionMode = true
                         }
                     }
 
                     // New chat (the same as the chat's own new-chat button; closes the sidebar)
-                    HeaderIcon(Icons.Outlined.AddComment, L.chat.screen.newChat, active = false, onClick = onNewChat)
+                    HeaderIcon(StreamlineIcons.Add, L.chat.screen.newChat, active = false, onClick = onNewChat)
 
                     // ⋮: search, workspace grouping, archive. Tinted while grouping or the archive is on (both hidden in it)
                     Box {
                         var headerMenu by remember { mutableStateOf(false) }
-                        HeaderIcon(Icons.Default.MoreVert, L.common.options, active = groupByWorkspace || showArchived) { headerMenu = true }
+                        HeaderIcon(StreamlineIcons.MoreVert, L.common.options, active = groupByWorkspace || showArchived) { headerMenu = true }
                         DropdownMenu(
                             expanded = headerMenu,
                             onDismissRequest = { headerMenu = false },
@@ -866,11 +869,16 @@ fun ChatHistoryDrawer(
                             modifier = Modifier.widthIn(min = 210.dp)
                         ) {
                             @Composable
-                            fun MenuItem(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
+                            fun MenuItem(icon: Any, text: String, active: Boolean, onClick: () -> Unit) {
                                 DropdownMenuItem(
                                     text = { Text(text, fontSize = 13.5.sp, color = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface) },
                                     leadingIcon = {
-                                        Icon(icon, null, tint = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                        val iconTint = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant
+                                        if (icon is ai.antigem.ui.icons.DuotoneIconSpec) {
+                                            StreamlineIcon(icon, null, tint = iconTint, modifier = Modifier.size(18.dp))
+                                        } else {
+                                            Icon(icon as androidx.compose.ui.graphics.vector.ImageVector, null, tint = iconTint, modifier = Modifier.size(18.dp))
+                                        }
                                     },
                                     onClick = {
                                         headerMenu = false
@@ -878,16 +886,16 @@ fun ChatHistoryDrawer(
                                     }
                                 )
                             }
-                            MenuItem(Icons.Default.Search, L.common.search, active = isSearchActive || searchQuery.isNotBlank()) {
+                            MenuItem(StreamlineIcons.Search, L.common.search, active = isSearchActive || searchQuery.isNotBlank()) {
                                 isSearchActive = true
                             }
                             if (visibleDeletableIds.isNotEmpty()) {
-                                MenuItem(Icons.Outlined.Checklist, L.drawer.chatHistoryDrawer.selectChats, active = false) {
+                                MenuItem(StreamlineIcons.CheckBox, L.drawer.chatHistoryDrawer.selectChats, active = false) {
                                     isSelectionMode = true
                                 }
                             }
                             MenuItem(
-                                if (groupByWorkspace) Icons.Default.Folder else Icons.Outlined.FolderOpen,
+                                if (groupByWorkspace) StreamlineIcons.Folder else StreamlineIcons.FolderOpen,
                                 if (groupByWorkspace) L.drawer.chatHistoryDrawer.disableWorkspaceGrouping else L.drawer.chatHistoryDrawer.groupByWorkspace,
                                 active = groupByWorkspace
                             ) { onToggleGroupByWorkspace(!groupByWorkspace) }
@@ -930,8 +938,7 @@ fun ChatHistoryDrawer(
                             .padding(start = 12.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
+                        StreamlineIcon(StreamlineIcons.Search,
                             contentDescription = null,
                             tint = if (searchQuery.isNotBlank()) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                             modifier = Modifier.size(18.dp)
@@ -971,8 +978,7 @@ fun ChatHistoryDrawer(
                             onClick = { showFullSearchDialog = true },
                             modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(34.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Tune,
+                            StreamlineIcon(StreamlineIcons.Tune,
                                 contentDescription = L.drawer.chatHistoryDrawer.advancedSearch,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                 modifier = Modifier.size(17.dp)
@@ -987,8 +993,7 @@ fun ChatHistoryDrawer(
                             },
                             modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
+                            StreamlineIcon(StreamlineIcons.Close,
                                 contentDescription = L.common.close,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 modifier = Modifier.size(16.dp)
@@ -1309,16 +1314,13 @@ fun ChatHistoryDrawer(
                                                 .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                imageVector = when (groupName) {
-                                                    PINNED_GROUP -> Icons.Outlined.PushPin
-                                                    "General" -> Icons.Outlined.Public
-                                                    else -> Icons.Default.Folder
-                                                },
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(15.dp)
-                                            )
+                                            if (groupName == PINNED_GROUP) {
+                                                Icon(Icons.Outlined.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(15.dp))
+                                            } else if (groupName == "General") {
+                                                Icon(Icons.Outlined.Public, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(15.dp))
+                                            } else {
+                                                StreamlineIcon(StreamlineIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(15.dp))
+                                            }
                                             Spacer(modifier = Modifier.width(7.dp))
                                             Text(
                                                 text = when (groupName) {
@@ -1494,8 +1496,7 @@ fun ChatHistoryDrawer(
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
+                            StreamlineIcon(StreamlineIcons.Delete,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -1531,12 +1532,27 @@ fun ChatHistoryDrawer(
                     color = Color.Transparent,
                     modifier = Modifier.padding(end = 4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
+                    StreamlineIcon(StreamlineIcons.Settings,
                         contentDescription = L.common.settings,
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         modifier = Modifier.padding(8.dp).size(20.dp)
                     )
+                }
+
+                // File Explorer right next to Settings
+                if (onOpenFiles != null) {
+                    Surface(
+                        onClick = onOpenFiles,
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        StreamlineIcon(StreamlineIcons.FolderOpen,
+                            contentDescription = L.drawer.chatHistoryDrawer.fileExplorer,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(8.dp).size(20.dp)
+                        )
+                    }
                 }
 
                 // Themes: a floating picker over the sidebar and chat, to try themes and see them live
@@ -1547,8 +1563,7 @@ fun ChatHistoryDrawer(
                         color = Color.Transparent,
                         modifier = Modifier.padding(end = 4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Palette,
+                        StreamlineIcon(StreamlineIcons.Palette,
                             contentDescription = L.common.themes,
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                             modifier = Modifier.padding(8.dp).size(20.dp)
@@ -1564,8 +1579,7 @@ fun ChatHistoryDrawer(
                     color = Color.Transparent,
                     modifier = Modifier.padding(end = 4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Apps,
+                    StreamlineIcon(StreamlineIcons.Apps,
                         contentDescription = L.drawer.chatHistoryDrawer.miniApps,
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         modifier = Modifier.padding(8.dp).size(20.dp)
@@ -2387,8 +2401,7 @@ internal fun BulkDeleteChatsDialog(
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
+                StreamlineIcon(StreamlineIcons.Delete,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(24.dp)
@@ -2446,8 +2459,7 @@ internal fun BulkDeleteChatsDialog(
                 ),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
+                StreamlineIcon(StreamlineIcons.Delete,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -2481,8 +2493,7 @@ internal fun DeleteChatDialog(targetConv: Conversation, onDismiss: () -> Unit, o
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
+                StreamlineIcon(StreamlineIcons.Delete,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(24.dp)
@@ -2519,8 +2530,7 @@ internal fun DeleteChatDialog(targetConv: Conversation, onDismiss: () -> Unit, o
                 ),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
+                StreamlineIcon(StreamlineIcons.Delete,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -2791,8 +2801,7 @@ fun SearchChatsDialog(
                                 .background(ClaudeTerracotta.copy(alpha = 0.15f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
+                            StreamlineIcon(StreamlineIcons.Search,
                                 contentDescription = null,
                                 tint = ClaudeTerracotta,
                                 modifier = Modifier.size(18.dp)
@@ -2817,8 +2826,7 @@ fun SearchChatsDialog(
                         onClick = onDismiss,
                         modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
+                        StreamlineIcon(StreamlineIcons.Close,
                             contentDescription = L.common.close,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             modifier = Modifier.size(18.dp)
@@ -2846,8 +2854,7 @@ fun SearchChatsDialog(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
+                        StreamlineIcon(StreamlineIcons.Search,
                             contentDescription = null,
                             tint = if (query.isNotBlank()) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                 alpha = 0.6f
@@ -2882,8 +2889,7 @@ fun SearchChatsDialog(
                                 onClick = { query = "" },
                                 modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(24.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
+                                StreamlineIcon(StreamlineIcons.Close,
                                     contentDescription = L.common.clear,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp)
@@ -2970,8 +2976,7 @@ fun SearchChatsDialog(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     if (wsName != "All") {
-                                        Icon(
-                                            imageVector = Icons.Default.Folder,
+                                        StreamlineIcon(StreamlineIcons.Folder,
                                             contentDescription = null,
                                             tint = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(
                                                 alpha = 0.6f
@@ -3122,8 +3127,7 @@ fun SearchChatsDialog(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Folder,
+                                                    StreamlineIcon(StreamlineIcons.Folder,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(11.dp),
                                                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -3211,6 +3215,6 @@ private fun JarvisNewChatRow(
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), maxLines = 2
             )
         }
-        Icon(Icons.Filled.Add, contentDescription = L.drawer.chatHistoryDrawer.newJarvisChat, tint = accent)
+        StreamlineIcon(StreamlineIcons.Add, contentDescription = L.drawer.chatHistoryDrawer.newJarvisChat, tint = accent)
     }
 }

@@ -17,7 +17,15 @@ class ClaudePreferences(context: Context) {
     private val _newChatAgent = MutableStateFlow(
         runCatching { AgentKind.valueOf(prefs.getString(KEY_NEW_CHAT_AGENT, AgentKind.AGY.name)!!) }.getOrDefault(AgentKind.AGY)
     )
+
+    private val _preferredModel = MutableStateFlow(prefs.getString(KEY_PREFERRED_MODEL, "").orEmpty())
+    val preferredModel: StateFlow<String> = _preferredModel.asStateFlow()
     val newChatAgent: StateFlow<AgentKind> = _newChatAgent.asStateFlow()
+
+    fun setPreferredModel(modelId: String) {
+        prefs.edit().putString(KEY_PREFERRED_MODEL, modelId).apply()
+        _preferredModel.value = modelId
+    }
 
     /** The CLI's last `initialize` info (models, commands), so the model list shows at once on the next launch. */
     fun cachedInfo(): ClaudeInitializeInfo? =
@@ -56,6 +64,7 @@ class ClaudePreferences(context: Context) {
         const val KEY_VOICE_LANGUAGE = "voice_language"
         const val KEY_NEW_CHAT_AGENT = "new_chat_agent"
         const val KEY_INFO_CACHE = "initialize_info_cache"
+        const val KEY_PREFERRED_MODEL = "preferred_model"
         const val KEY_PICKER_PROVIDER = "picker_provider"
     }
 }

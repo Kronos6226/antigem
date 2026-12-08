@@ -1,5 +1,8 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.icons.StreamlineIcon
+import ai.antigem.ui.icons.StreamlineIcons
+
 import android.app.ActivityManager
 import android.app.usage.StorageStatsManager
 import android.content.ComponentName
@@ -33,14 +36,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -77,7 +82,72 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
+import java.util.Locale
 import ai.antigem.i18n.L
+
+/** Explicit path allowlist shared by scanning and deletion. Paths are relative to app-owned roots. */
+internal object ManageSpaceCleanupPolicy {
+    enum class Category { APP_CACHE, TEMP, OLD_LOGS, PACKAGE_CACHES, BUILD_OUTPUTS }
+
+    fun classify(path: String, now: Long = System.currentTimeMillis(), modified: Long = now): Category? {
+        val p = path.replace('\\', '/').trimStart('/')
+        val parts = p.split('/').filter { it.isNotEmpty() }
+        if (parts.any { it == ".claude" || it == ".ssh" || it == ".gitconfig" || it == "shared_prefs" || it == "datastore" || it == "databases" || it == ".git" }) return null
+        if (parts.zipWithNext().any { (a, b) -> (a == ".codex" && (b == "auth.json" || b == "antigem-accounts")) || (a == ".gemini" && (b.startsWith("jetski-") || b == "antigem-accounts")) }) return null
+        if (p.startsWith(".gemini/jetski-") || p.startsWith(".gemini/antigem-accounts") ||
+            p.startsWith(".codex/auth.json") || p.startsWith(".codex/antigem-accounts") || p == ".gitconfig" ||
+            p.startsWith("notes/") || p.startsWith("pets/") || p.startsWith("mini-apps/")) return null
+        return when {
+            p.startsWith("app-cache/") || p.startsWith("app-code-cache/") -> Category.APP_CACHE
+            p.startsWith("files/usr/tmp/") || p.startsWith("tmp/") -> Category.TEMP
+            p.startsWith("files/logs/") || p.startsWith(".gemini/antigravity-cli/logs/") || p.startsWith(".codex/log/") ->
+                if (now - modified > 7L * 24 * 60 * 60 * 1000) Category.OLD_LOGS else null
+            p.startsWith("files/usr/var/cache/apt/archives/") && p.endsWith(".deb") ||
+                p.startsWith(".npm/_cacache/") || p.startsWith(".cache/pip/") || p.startsWith(".cache/go-build/") -> Category.PACKAGE_CACHES
+            p.startsWith(".gradle/caches/") || Regex("^projects/[^/]+/app/build/").containsMatchIn(p) -> Category.BUILD_OUTPUTS
+            else -> null
+        }
+    }
+}
+
+private data class CleanupFile(val file: File, val relativePath: String, val category: ManageSpaceCleanupPolicy.Category, val size: Long)
+private data class CleanupCategory(val category: ManageSpaceCleanupPolicy.Category, val title: String, val safe: Boolean, val files: List<CleanupFile>) {
+    val bytes get() = files.sumOf { it.size }
+}
+
+/** Walks only selected roots and never enters or deletes symlinks. */
+private data class CleanupRoot(val category: ManageSpaceCleanupPolicy.Category, val title: String, val safe: Boolean, val paths: List<Pair<File, String>>)
+
+private fun scanCleanupFiles(context: Context, now: Long = System.currentTimeMillis()): List<CleanupCategory> {
+    val home = File(context.filesDir, "home")
+    val projectBuilds = File(home, "projects").listFiles().orEmpty()
+        .filter { it.isDirectory && !Files.isSymbolicLink(it.toPath()) }
+        .mapNotNull { project -> File(project, "app/build").takeIf { it.isDirectory && !Files.isSymbolicLink(it.toPath()) }?.let { it to "projects/${project.name}/app/build" } }
+    val roots = listOf(
+        CleanupRoot(ManageSpaceCleanupPolicy.Category.APP_CACHE, "App & WebView Caches", true, listOf(context.cacheDir to "app-cache", context.codeCacheDir to "app-code-cache")),
+        CleanupRoot(ManageSpaceCleanupPolicy.Category.TEMP, "Linux \$TMPDIR", true, listOf(File(context.filesDir, "usr/tmp") to "files/usr/tmp", File(home, "tmp") to "tmp")),
+        CleanupRoot(ManageSpaceCleanupPolicy.Category.OLD_LOGS, "Old Logs (>7 days)", true, listOf(File(context.filesDir, "logs") to "files/logs", File(home, ".gemini/antigravity-cli/logs") to ".gemini/antigravity-cli/logs", File(home, ".codex/log") to ".codex/log")),
+        CleanupRoot(ManageSpaceCleanupPolicy.Category.PACKAGE_CACHES, "Package Manager Caches", false, listOf(File(context.filesDir, "usr/var/cache/apt/archives") to "files/usr/var/cache/apt/archives", File(home, ".npm/_cacache") to ".npm/_cacache", File(home, ".cache/pip") to ".cache/pip", File(home, ".cache/go-build") to ".cache/go-build")),
+        CleanupRoot(ManageSpaceCleanupPolicy.Category.BUILD_OUTPUTS, "Old Project Build Outputs & Gradle Caches", false, listOf(File(home, ".gradle/caches") to ".gradle/caches") + projectBuilds)
+    )
+    return roots.map { item ->
+        val category = item.category
+        val files = ArrayList<CleanupFile>()
+        item.paths.forEach { (root, prefix) ->
+            if (!root.exists() || Files.isSymbolicLink(root.toPath())) return@forEach
+            runCatching {
+                root.walkTopDown().onEnter { f -> !Files.isSymbolicLink(f.toPath()) }.forEach { f ->
+                    if (f.isFile && !Files.isSymbolicLink(f.toPath())) {
+                        val relative = "$prefix/${f.relativeTo(root).invariantSeparatorsPath}"
+                        if (ManageSpaceCleanupPolicy.classify(relative, now, f.lastModified()) == category) files += CleanupFile(f, relative, category, f.length())
+                    }
+                }
+            }
+        }
+        CleanupCategory(category, item.title, item.safe, files)
+    }
+}
 
 class ManageSpaceActivity : ComponentActivity() {
 
@@ -157,6 +227,21 @@ private fun ManageSpaceScreen(
     var showResetConfirmation by remember { mutableStateOf(false) }
     var showResetPasswordDialog by remember { mutableStateOf(false) }
     var resetPasswordInput by remember { mutableStateOf("") }
+    var cleanupCategories by remember { mutableStateOf<List<CleanupCategory>>(emptyList()) }
+    var cleanupBusy by remember { mutableStateOf(true) }
+    var showCleanupConfirmation by remember { mutableStateOf(false) }
+    var cleanupResult by remember { mutableStateOf<String?>(null) }
+    val cleanupSelected = remember { mutableStateMapOf<ManageSpaceCleanupPolicy.Category, Boolean>() }
+
+    fun refreshCleanup() {
+        scope.launch {
+            cleanupBusy = true
+            val scanned = withContext(Dispatchers.IO) { scanCleanupFiles(context) }
+            cleanupCategories = scanned
+            scanned.forEach { if (!cleanupSelected.containsKey(it.category)) cleanupSelected[it.category] = it.safe }
+            cleanupBusy = false
+        }
+    }
 
     fun refreshSizes() {
         scope.launch(Dispatchers.IO) {
@@ -228,6 +313,7 @@ private fun ManageSpaceScreen(
 
     LaunchedEffect(Unit) {
         refreshSizes()
+        refreshCleanup()
     }
 
     Scaffold(
@@ -249,7 +335,7 @@ private fun ManageSpaceScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = L.common.back)
+                    StreamlineIcon(StreamlineIcons.ArrowBack, contentDescription = L.common.back, accentTint = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
@@ -285,7 +371,7 @@ private fun ManageSpaceScreen(
                                 .background(ClaudeTerracotta.copy(alpha = 0.15f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Storage, contentDescription = null, tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
+                            StreamlineIcon(StreamlineIcons.Storage, contentDescription = null, modifier = Modifier.size(22.dp), accentTint = ClaudeTerracotta)
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
@@ -311,6 +397,41 @@ private fun ManageSpaceScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StreamlineIcon(StreamlineIcons.CleaningServices, contentDescription = null, modifier = Modifier.size(22.dp), accentTint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Offload & Clean Non-Required Files", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Choose temporary or rebuildable files to remove. Protected app data and source files are excluded.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    if (cleanupBusy) Text("Scanning…", fontSize = 12.sp)
+                    cleanupCategories.forEach { category ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(checked = cleanupSelected[category.category] ?: category.safe, onCheckedChange = { cleanupSelected[category.category] = it })
+                            Column(Modifier.weight(1f)) {
+                                Text(category.title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("${Formatter.formatFileSize(context, category.bytes)} · ${category.files.size} files · ${if (category.safe) "Safe" else "Rebuildable"}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    cleanupResult?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { showCleanupConfirmation = true }, enabled = !cleanupBusy && cleanupCategories.any { cleanupSelected[it.category] == true && it.files.isNotEmpty() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Offload & Clean Selected")
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             // Option 1: Safe Cache Cleanup
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -320,7 +441,7 @@ private fun ManageSpaceScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CleaningServices, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        StreamlineIcon(StreamlineIcons.CleaningServices, contentDescription = null, modifier = Modifier.size(22.dp), accentTint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(L.settings.manageSpaceActivity.temporaryCache, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -396,6 +517,49 @@ private fun ManageSpaceScreen(
                 }
             }
         }
+    }
+
+    if (showCleanupConfirmation) {
+        val selectedCount = cleanupCategories.filter { cleanupSelected[it.category] == true }.sumOf { it.files.size }
+        AlertDialog(
+            onDismissRequest = { showCleanupConfirmation = false },
+            title = { Text("Clean selected files?") },
+            text = { Text("This will delete $selectedCount allowlisted files. Credentials, accounts, databases, notes, pets, mini-apps, and source files are protected.") },
+            confirmButton = {
+                Button(onClick = {
+                    showCleanupConfirmation = false
+                    scope.launch {
+                        cleanupBusy = true
+                        val before = cleanupCategories.filter { cleanupSelected[it.category] == true }.flatMap { it.files }
+                        val freed = withContext(Dispatchers.IO) {
+                            var total = 0L
+                            before.forEach { entry ->
+                                val path = entry.file.toPath()
+                                var parent = entry.file.parentFile
+                                var parentsAreReal = true
+                                while (parent != null) {
+                                    if (Files.isSymbolicLink(parent.toPath())) {
+                                        parentsAreReal = false
+                                        break
+                                    }
+                                    parent = parent.parentFile
+                                }
+                                if (parentsAreReal && !Files.isSymbolicLink(path) && entry.file.isFile &&
+                                    ManageSpaceCleanupPolicy.classify(entry.relativePath, modified = entry.file.lastModified()) == entry.category) {
+                                    val currentSize = entry.file.length()
+                                    if (runCatching { entry.file.delete() }.getOrDefault(false)) total += currentSize
+                                }
+                            }
+                            total
+                        }
+                        cleanupResult = "Freed ${String.format(Locale.US, "%.2f MB", freed / (1024.0 * 1024.0))}"
+                        refreshSizes()
+                        refreshCleanup()
+                    }
+                }) { Text("Clean") }
+            },
+            dismissButton = { TextButton(onClick = { showCleanupConfirmation = false }) { Text(L.common.cancel) } }
+        )
     }
 
     if (showResetConfirmation) {
