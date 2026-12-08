@@ -84,8 +84,8 @@ fun GlobalMarketplaceTab(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlobalSyncStrip(allItems.size, ThemeManager.current.name) { customDialogKind = kindForCategory(selectedCategory) }
-        errorMessage?.takeIf { it.isNotBlank() }?.let { NoticeCard(it, scheme.error, Warning) { errorMessage = null } }
-        statusMessage?.takeIf { it.isNotBlank() }?.let { NoticeCard(it, scheme.secondary, CheckCircle) { statusMessage = null } }
+        errorMessage?.takeIf { it.isNotBlank() }?.let { NoticeCard(it, scheme.error, Icons.Filled.Warning) { errorMessage = null } }
+        statusMessage?.takeIf { it.isNotBlank() }?.let { NoticeCard(it, scheme.secondary, Icons.Filled.CheckCircle) { statusMessage = null } }
 
         OutlinedTextField(
             value = searchQuery,
