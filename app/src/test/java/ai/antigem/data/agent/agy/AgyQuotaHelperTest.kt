@@ -33,7 +33,7 @@ class AgyQuotaHelperTest {
     @Test
     fun pkceChallengeUsesBase64UrlSha256() {
         assertEquals(
-            "E9Melhoa2Oedc9DJqJ3Vb5M6hQ3VfQfV9VYVYJw3w7I",
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             AgyQuotaHelper.pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
         )
     }

@@ -34,9 +34,19 @@ object AgyQuotaHelper {
     fun parseAuthorizationCode(input: String): String {
         val value = input.trim()
         if (!value.contains("code=")) return value
-        val uri = android.net.Uri.parse(if (value.startsWith("http")) value else "http://localhost/?${value.substringAfterLast('?')}" )
-        uri.getQueryParameter("error")?.let { throw IllegalArgumentException("Google returned: $it") }
-        return uri.getQueryParameter("code").orEmpty()
+        val query = if (value.startsWith("http", ignoreCase = true)) {
+            runCatching { java.net.URI(value).rawQuery.orEmpty() }.getOrElse { value.substringAfterLast('?') }
+        } else value.substringAfterLast('?')
+        val parameters = query.split('&').mapNotNull { part ->
+            val key = part.substringBefore('=')
+            val valuePart = part.substringAfter('=', "")
+            runCatching {
+                java.net.URLDecoder.decode(key, Charsets.UTF_8.name()) to
+                    java.net.URLDecoder.decode(valuePart, Charsets.UTF_8.name())
+            }.getOrNull()
+        }.toMap()
+        parameters["error"]?.let { throw IllegalArgumentException("Google returned: $it") }
+        return parameters["code"].orEmpty()
     }
 
     fun pkceChallenge(verifier: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(
