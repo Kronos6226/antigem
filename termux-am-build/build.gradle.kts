@@ -22,6 +22,11 @@ android {
         versionName = "0.8.1"
         buildConfigField("String", "TERMUX_PACKAGE_NAME", "\"ai.antigem\"")
     }
+    buildTypes {
+        debug {
+            buildConfigField("String", "TERMUX_PACKAGE_NAME", "\"ai.antidev\"")
+        }
+    }
     buildFeatures {
         buildConfig = true
     }

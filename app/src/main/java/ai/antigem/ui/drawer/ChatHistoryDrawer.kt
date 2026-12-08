@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AppShortcut
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Apps
@@ -105,6 +106,19 @@ import ai.antigem.ui.components.a11yMinTouchTarget
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 private const val PINNED_GROUP = "\u0000pinned"
 
+/** Whether [conv] can be selected for multi-select deletion (matches single-chat delete availability). */
+internal fun isConversationMultiSelectable(conv: Conversation, depth: Int): Boolean =
+    !conv.readOnly || !conv.isRunning
+
+/** Returns [selected] with [id] toggled on or off. */
+internal fun toggleChatSelection(selected: Set<String>, id: String): Set<String> =
+    if (id in selected) selected - id else selected + id
+
+/** Selects all [visibleIds] when any are unselected, or clears them when all are already selected. */
+internal fun toggleSelectAllChats(selected: Set<String>, visibleIds: Set<String>): Set<String> =
+    if (visibleIds.isNotEmpty() && visibleIds.all { it in selected }) selected - visibleIds
+    else selected + visibleIds
+
 @Composable
 fun ChatHistoryDrawer(
     conversations: List<Conversation>,
@@ -126,6 +140,7 @@ fun ChatHistoryDrawer(
     onSelectConversation: (String) -> Unit,
     onNewChat: () -> Unit,
     onDeleteConversation: (String) -> Unit,
+    onDeleteConversations: (List<String>) -> Unit = { ids -> ids.forEach(onDeleteConversation) },
     onForkConversation: (String) -> Unit = {},
     onTerminateInstance: (String) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
@@ -164,7 +179,32 @@ fun ChatHistoryDrawer(
     var showSigningInProgressDialog by remember { mutableStateOf(false) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
     var conversationToDelete by remember { mutableStateOf<Conversation?>(null) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedChatIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkDeleteDialog by remember { mutableStateOf(false) }
+    var singleSelectedActionsTarget by remember { mutableStateOf<Conversation?>(null) }
+    var singleSelectedRenameTarget by remember { mutableStateOf<Conversation?>(null) }
     var isInitialGracePeriod by remember { mutableStateOf(true) }
+
+    LaunchedEffect(isOpen) {
+        if (!isOpen) {
+            isSelectionMode = false
+            selectedChatIds = emptySet()
+            showBulkDeleteDialog = false
+            singleSelectedActionsTarget = null
+            singleSelectedRenameTarget = null
+        }
+    }
+
+    LaunchedEffect(conversations, jarvisConversations) {
+        if (selectedChatIds.isNotEmpty()) {
+            val existing = (conversations + jarvisConversations).mapTo(HashSet()) { it.id }
+            val pruned = selectedChatIds.filterTo(HashSet()) { it in existing }
+            if (pruned.size != selectedChatIds.size) {
+                selectedChatIds = pruned
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(3500)
@@ -281,6 +321,27 @@ fun ChatHistoryDrawer(
         }
     }
     var expandedGroups by remember { mutableStateOf(setOf<String>()) }
+
+    val visibleDeletableIds = remember(
+        groupByWorkspace, chatSections, grouped, expandedGroups, subagentsByParent, expandedParentIds
+    ) {
+        val items = if (!groupByWorkspace) {
+            chatSections.flatMap { (_, sectionChats) ->
+                buildVisibleChatTree(sectionChats, subagentsByParent, expandedParentIds)
+            }
+        } else {
+            grouped.flatMap { (groupName, chats) ->
+                val displayChats = if (expandedGroups.contains(groupName)) chats else chats.take(5)
+                buildVisibleChatTree(displayChats, subagentsByParent, expandedParentIds)
+            }
+        }
+        items.filter { isConversationMultiSelectable(it.conv, it.depth) }
+            .mapTo(HashSet()) { it.conv.id }
+    }
+    val allVisibleSelected = visibleDeletableIds.isNotEmpty() && visibleDeletableIds.all { it in selectedChatIds }
+    val allKnownConversations = remember(conversations, jarvisConversations) {
+        (conversations + jarvisConversations).distinctBy { it.id }
+    }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -614,6 +675,60 @@ fun ChatHistoryDrawer(
         DeleteChatDialog(target, onDismiss = { conversationToDelete = null }, onDelete = onDeleteConversation)
     }
 
+    if (showBulkDeleteDialog) {
+        val selectedTargets = remember(allKnownConversations, selectedChatIds) {
+            allKnownConversations.filter { it.id in selectedChatIds }
+        }
+        if (selectedTargets.isNotEmpty()) {
+            BulkDeleteChatsDialog(
+                targets = selectedTargets,
+                onDismiss = { showBulkDeleteDialog = false },
+                onConfirmDelete = {
+                    val ids = selectedTargets.map { it.id }
+                    showBulkDeleteDialog = false
+                    isSelectionMode = false
+                    selectedChatIds = emptySet()
+                    ids.forEach { ai.antigem.data.preferences.PinnedChats.setPinned(it, false) }
+                    onDeleteConversations(ids)
+                }
+            )
+        } else {
+            showBulkDeleteDialog = false
+        }
+    }
+
+    val actionScope = rememberCoroutineScope()
+    singleSelectedRenameTarget?.let { target ->
+        if (claudeActions != null) {
+            RenameChatDialog(target, claudeActions, onDismiss = { singleSelectedRenameTarget = null })
+        }
+    }
+    singleSelectedActionsTarget?.let { target ->
+        val isSubagent = target.parentConversationId != null && target.parentConversationId in allFilteredIds
+        val targetDisplayName = if (isSubagent) target.subagentRole?.takeIf { it.isNotBlank() } ?: target.title else target.title
+        ChatActionsSheet(
+            title = targetDisplayName,
+            groups = chatActionGroups(
+                conv = target,
+                scope = actionScope,
+                isPinned = !isSubagent && target.id in pinnedIds,
+                onTogglePin = if (!isSubagent) {
+                    { ai.antigem.data.preferences.PinnedChats.setPinned(target.id, target.id !in pinnedIds) }
+                } else null,
+                claudeActions = claudeActions,
+                onForkConversation = onForkConversation,
+                onRequestDelete = {
+                    isSelectionMode = false
+                    selectedChatIds = emptySet()
+                    conversationToDelete = it
+                },
+                onRename = { singleSelectedRenameTarget = target },
+                onClose = { singleSelectedActionsTarget = null }
+            ),
+            onDismiss = { singleSelectedActionsTarget = null }
+        )
+    }
+
     // the theme's wallpaper in the sidebar too (TEST, see ThemeExtras): drawn behind a see-through sheet, cut to its
     // shape. The pages' shared picture (the left part of the same full-screen wallpaper), not one of its own.
     val sidebarWallpaper = ai.antigem.theme.hasThemeWallpaper()
@@ -631,101 +746,157 @@ fun ChatHistoryDrawer(
                 // the same line as the chat's 52dp top bar title and icons
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 6.dp)
         ) {
-            // ---------------- header: brand on the left; exit, new chat and the ⋮ menu on the right ----------------
-            // (search, workspace grouping and the archive are in the ⋮ menu)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 2.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "AntiGem",
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.3).sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-
-                @Composable
-                fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, active: Boolean, onClick: () -> Unit) {
-                    Box(
-                        modifier = Modifier
-                            .a11yMinTouchTarget(LocalTalkBackOn.current)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (active) ClaudeTerracotta.copy(alpha = 0.14f) else Color.Transparent)
-                            .clickable(onClick = onClick),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = description,
-                            tint = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
-
-                // Exit app: quiet until pressed (it asks first)
+            // ---------------- header: normal bar vs multi-select bar ----------------
+            @Composable
+            fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, active: Boolean, onClick: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .a11yMinTouchTarget(LocalTalkBackOn.current)
                         .size(36.dp)
                         .clip(CircleShape)
-                        .clickable { showExitConfirmDialog = true },
+                        .background(if (active) ClaudeTerracotta.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable(onClick = onClick),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.PowerSettingsNew,
-                        contentDescription = L.drawer.chatHistoryDrawer.exitApp,
-                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.75f),
+                        imageVector = icon,
+                        contentDescription = description,
+                        tint = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         modifier = Modifier.size(19.dp)
                     )
                 }
+            }
 
-                // New chat (the same as the chat's own new-chat button; closes the sidebar)
-                HeaderIcon(Icons.Outlined.AddComment, L.chat.screen.newChat, active = false, onClick = onNewChat)
-
-                // ⋮: search, workspace grouping, archive. Tinted while grouping or the archive is on (both hidden in it)
-                Box {
-                    var headerMenu by remember { mutableStateOf(false) }
-                    HeaderIcon(Icons.Default.MoreVert, L.common.options, active = groupByWorkspace || showArchived) { headerMenu = true }
-                    DropdownMenu(
-                        expanded = headerMenu,
-                        onDismissRequest = { headerMenu = false },
-                        shape = RoundedCornerShape(12.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                        modifier = Modifier.widthIn(min = 210.dp)
+            if (isSelectionMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 0.dp, top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HeaderIcon(Icons.Default.Close, L.common.close, active = false) {
+                        isSelectionMode = false
+                        selectedChatIds = emptySet()
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = L.drawer.chatHistoryDrawer.selectedCount(selectedChatIds.size),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { selectedChatIds = toggleSelectAllChats(selectedChatIds, visibleDeletableIds) },
+                        enabled = visibleDeletableIds.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp)
                     ) {
-                        @Composable
-                        fun MenuItem(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
-                            DropdownMenuItem(
-                                text = { Text(text, fontSize = 13.5.sp, color = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface) },
-                                leadingIcon = {
-                                    Icon(icon, null, tint = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    headerMenu = false
-                                    onClick()
+                        Text(
+                            text = if (allVisibleSelected) L.drawer.chatHistoryDrawer.deselectAll else L.drawer.chatHistoryDrawer.selectAll,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ClaudeTerracotta
+                        )
+                    }
+                    if (selectedChatIds.size == 1) {
+                        val singleConv = allKnownConversations.firstOrNull { it.id in selectedChatIds }
+                        if (singleConv != null && conversationHasActions(singleConv)) {
+                            HeaderIcon(Icons.Default.MoreVert, L.drawer.chatHistoryDrawer.moreActions, active = false) {
+                                singleSelectedActionsTarget = singleConv
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "AntiGem",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    // Exit app: quiet until pressed (it asks first)
+                    Box(
+                        modifier = Modifier
+                            .a11yMinTouchTarget(LocalTalkBackOn.current)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable { showExitConfirmDialog = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PowerSettingsNew,
+                            contentDescription = L.drawer.chatHistoryDrawer.exitApp,
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.75f),
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    // Multi-select chats for bulk deletion
+                    if (visibleDeletableIds.isNotEmpty()) {
+                        HeaderIcon(Icons.Outlined.Checklist, L.drawer.chatHistoryDrawer.selectChats, active = false) {
+                            isSelectionMode = true
+                        }
+                    }
+
+                    // New chat (the same as the chat's own new-chat button; closes the sidebar)
+                    HeaderIcon(Icons.Outlined.AddComment, L.chat.screen.newChat, active = false, onClick = onNewChat)
+
+                    // ⋮: search, workspace grouping, archive. Tinted while grouping or the archive is on (both hidden in it)
+                    Box {
+                        var headerMenu by remember { mutableStateOf(false) }
+                        HeaderIcon(Icons.Default.MoreVert, L.common.options, active = groupByWorkspace || showArchived) { headerMenu = true }
+                        DropdownMenu(
+                            expanded = headerMenu,
+                            onDismissRequest = { headerMenu = false },
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            modifier = Modifier.widthIn(min = 210.dp)
+                        ) {
+                            @Composable
+                            fun MenuItem(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
+                                DropdownMenuItem(
+                                    text = { Text(text, fontSize = 13.5.sp, color = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface) },
+                                    leadingIcon = {
+                                        Icon(icon, null, tint = if (active) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        headerMenu = false
+                                        onClick()
+                                    }
+                                )
+                            }
+                            MenuItem(Icons.Default.Search, L.common.search, active = isSearchActive || searchQuery.isNotBlank()) {
+                                isSearchActive = true
+                            }
+                            if (visibleDeletableIds.isNotEmpty()) {
+                                MenuItem(Icons.Outlined.Checklist, L.drawer.chatHistoryDrawer.selectChats, active = false) {
+                                    isSelectionMode = true
                                 }
-                            )
+                            }
+                            MenuItem(
+                                if (groupByWorkspace) Icons.Default.Folder else Icons.Outlined.FolderOpen,
+                                if (groupByWorkspace) L.drawer.chatHistoryDrawer.disableWorkspaceGrouping else L.drawer.chatHistoryDrawer.groupByWorkspace,
+                                active = groupByWorkspace
+                            ) { onToggleGroupByWorkspace(!groupByWorkspace) }
+                            MenuItem(
+                                Icons.Outlined.Archive,
+                                if (showArchived) L.drawer.chatHistoryDrawer.showChats else L.drawer.chatHistoryDrawer.showArchivedChats,
+                                active = showArchived
+                            ) { onToggleShowArchived(!showArchived) }
                         }
-                        MenuItem(Icons.Default.Search, L.common.search, active = isSearchActive || searchQuery.isNotBlank()) {
-                            isSearchActive = true
-                        }
-                        MenuItem(
-                            if (groupByWorkspace) Icons.Default.Folder else Icons.Outlined.FolderOpen,
-                            if (groupByWorkspace) L.drawer.chatHistoryDrawer.disableWorkspaceGrouping else L.drawer.chatHistoryDrawer.groupByWorkspace,
-                            active = groupByWorkspace
-                        ) { onToggleGroupByWorkspace(!groupByWorkspace) }
-                        MenuItem(
-                            Icons.Outlined.Archive,
-                            if (showArchived) L.drawer.chatHistoryDrawer.showChats else L.drawer.chatHistoryDrawer.showArchivedChats,
-                            active = showArchived
-                        ) { onToggleShowArchived(!showArchived) }
                     }
                 }
             }
@@ -1067,10 +1238,22 @@ fun ChatHistoryDrawer(
                                     val isScheduledOrBackground =
                                         systemConnectionState.isHubOnline && !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
 
+                                    val canMultiSelect = isConversationMultiSelectable(conv, item.depth)
+
                                     ChatHistoryItemRow(
                                         conv = conv,
                                         isJarvis = conv.id in jarvisIds,
                                         isSelected = isSelected,
+                                        isSelectionMode = isSelectionMode,
+                                        isChecked = conv.id in selectedChatIds,
+                                        canMultiSelect = canMultiSelect,
+                                        onToggleChecked = {
+                                            selectedChatIds = toggleChatSelection(selectedChatIds, conv.id)
+                                        },
+                                        onEnterSelectionMode = {
+                                            isSelectionMode = true
+                                            selectedChatIds = setOf(conv.id)
+                                        },
                                         activeInst = activeInst,
                                         isActivelyRunning = isActivelyRunning,
                                         isScheduledOrBackground = isScheduledOrBackground,
@@ -1186,10 +1369,22 @@ fun ChatHistoryDrawer(
                                         val isScheduledOrBackground =
                                             systemConnectionState.isHubOnline && !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
 
+                                        val canMultiSelect = isConversationMultiSelectable(conv, item.depth)
+
                                         ChatHistoryItemRow(
                                             conv = conv,
                                             isJarvis = conv.id in jarvisIds,
                                             isSelected = isSelected,
+                                            isSelectionMode = isSelectionMode,
+                                            isChecked = conv.id in selectedChatIds,
+                                            canMultiSelect = canMultiSelect,
+                                            onToggleChecked = {
+                                                selectedChatIds = toggleChatSelection(selectedChatIds, conv.id)
+                                            },
+                                            onEnterSelectionMode = {
+                                                isSelectionMode = true
+                                                selectedChatIds = setOf(conv.id)
+                                            },
                                             activeInst = activeInst,
                                             isActivelyRunning = isActivelyRunning,
                                             isScheduledOrBackground = isScheduledOrBackground,
@@ -1255,6 +1450,62 @@ fun ChatHistoryDrawer(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isSelectionMode,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(
+                            onClick = {
+                                isSelectionMode = false
+                                selectedChatIds = emptySet()
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(L.common.cancel, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = { showBulkDeleteDialog = true },
+                            enabled = selectedChatIds.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = L.drawer.chatHistoryDrawer.deleteSelected(selectedChatIds.size),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -1649,6 +1900,11 @@ private fun buildVisibleChatTree(
 private fun ChatHistoryItemRow(
     conv: Conversation,
     isSelected: Boolean,
+    isSelectionMode: Boolean = false,
+    isChecked: Boolean = false,
+    canMultiSelect: Boolean = true,
+    onToggleChecked: () -> Unit = {},
+    onEnterSelectionMode: () -> Unit = {},
     /** A Jarvis chat: marked with Jarvis' robot face instead of the chat bubble. */
     isJarvis: Boolean = false,
     activeInst: ai.antigem.data.remote.AgyActiveInstance?,
@@ -1676,7 +1932,7 @@ private fun ChatHistoryItemRow(
         isScheduledOrBackground -> ai.antigem.theme.AppColors.warning
         else -> null
     }
-    // the chat's actions: a long press on the row opens them in a sheet (no ⋮ button on each row)
+    // the chat's actions: reachable via single-select ⋮ or long press on non-deletable rows
     var showActions by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     val hasActions = conversationHasActions(conv)
@@ -1694,20 +1950,54 @@ private fun ChatHistoryItemRow(
             )
             .clip(RoundedCornerShape(8.dp))
             .background(
-                if (isSelected) MaterialTheme.colorScheme.surfaceVariant
-                else Color.Transparent
+                when {
+                    isSelectionMode && isChecked -> ClaudeTerracotta.copy(alpha = 0.14f)
+                    isSelected -> MaterialTheme.colorScheme.surfaceVariant
+                    else -> Color.Transparent
+                }
+            )
+            .then(
+                if (isSelectionMode && isChecked) Modifier.border(
+                    1.dp,
+                    ClaudeTerracotta.copy(alpha = 0.35f),
+                    RoundedCornerShape(8.dp)
+                ) else Modifier
             )
             .combinedClickable(
-                onLongClickLabel = if (hasActions) L.common.options else null,
-                onLongClick = if (hasActions) {
-                    {
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        showActions = true
+                onLongClickLabel = when {
+                    isSelectionMode && canMultiSelect -> L.drawer.chatHistoryDrawer.selectChats
+                    canMultiSelect -> L.drawer.chatHistoryDrawer.selectChats
+                    hasActions -> L.common.options
+                    else -> null
+                },
+                onLongClick = when {
+                    isSelectionMode && canMultiSelect -> {
+                        {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            onToggleChecked()
+                        }
                     }
-                } else null,
+                    !isSelectionMode && canMultiSelect -> {
+                        {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            onEnterSelectionMode()
+                        }
+                    }
+                    !isSelectionMode && hasActions -> {
+                        {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            showActions = true
+                        }
+                    }
+                    else -> null
+                },
                 onClick = {
-                    Log.d("CHAT_OPEN_DEBUG", "📂 [Drawer Row] User clicked: id=${conv.id}, title='${conv.title}'")
-                    onSelectConversation(conv.id)
+                    if (isSelectionMode) {
+                        if (canMultiSelect) onToggleChecked()
+                    } else {
+                        Log.d("CHAT_OPEN_DEBUG", "📂 [Drawer Row] User clicked: id=${conv.id}, title='${conv.title}'")
+                        onSelectConversation(conv.id)
+                    }
                 }
             )
             .padding(
@@ -1716,6 +2006,21 @@ private fun ChatHistoryItemRow(
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        AnimatedVisibility(visible = isSelectionMode) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = isChecked,
+                    onCheckedChange = null,
+                    enabled = canMultiSelect,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = ClaudeTerracotta,
+                        checkmarkColor = Color.White
+                    ),
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+        }
         if (isSubagent) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -2059,6 +2364,108 @@ internal fun chatActionGroups(
         })
     }
     return listOf(organize, share, more, delete).filter { it.isNotEmpty() }
+}
+
+/** Asks before permanently deleting the selected [targets] from multi-select mode. */
+@Composable
+internal fun BulkDeleteChatsDialog(
+    targets: List<Conversation>,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    val count = targets.size
+    val hasRunning = targets.any { it.isRunning }
+    val preview = targets.take(3)
+    val remaining = (count - preview.size).coerceAtLeast(0)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = L.drawer.chatHistoryDrawer.deleteSelectedTitle(count),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = L.drawer.chatHistoryDrawer.deleteSelectedBody(count),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 20.sp
+                )
+                preview.forEach { conv ->
+                    Text(
+                        text = "• ${conv.title.ifBlank { L.drawer.chatHistoryDrawer.thisConversation }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (remaining > 0) {
+                    Text(
+                        text = L.drawer.chatHistoryDrawer.andMoreChats(remaining),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (hasRunning) {
+                    Text(
+                        text = L.drawer.chatHistoryDrawer.activeChatsWillStop,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(L.drawer.chatHistoryDrawer.deleteSelected(count), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(L.common.cancel, fontSize = 13.5.sp)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(18.dp)
+    )
 }
 
 /** Asks before deleting [targetConv] (sidebar long press and the chat header's ⋮ menu); a yes unpins it, then [onDelete]. */

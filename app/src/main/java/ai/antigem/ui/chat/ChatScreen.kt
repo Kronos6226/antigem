@@ -1908,6 +1908,12 @@ fun ChatScreen(
                     conversationBackStack.removeAll { it.equals(id, ignoreCase = true) }
                     viewModel.deleteConversation(id)
                 },
+                onDeleteConversations = { ids ->
+                    val removed = ids.toHashSet()
+                    ids.forEach { FeedWindow.forget(it) }
+                    conversationBackStack.removeAll { stackId -> removed.any { it.equals(stackId, ignoreCase = true) } }
+                    viewModel.deleteConversations(ids)
+                },
                 onForkConversation = { id ->
                     conversationBackStack.clear()
                     viewModel.forkConversation(id)

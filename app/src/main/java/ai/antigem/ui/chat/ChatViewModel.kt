@@ -658,6 +658,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // its kept newest part (shown while a chat opened before loads) goes too, in memory and on disk
         ChatTails.forget(id)
     }
+
+    /** Deletes several chats, removing the currently open chat last so no doomed chat is re-selected mid-batch. */
+    fun deleteConversations(ids: List<String>) {
+        val currentId = store.currentConversation.value?.id
+        ids.distinct().sortedBy { it == currentId }.forEach { deleteConversation(it) }
+    }
+
     fun forkConversation(id: String) {
         flushMemoryWait()
         if (agentOf(id) == AgentKind.DSH) {

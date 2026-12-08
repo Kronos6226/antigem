@@ -2885,6 +2885,25 @@
     "drawer.chatHistoryDrawer.past30d": "Past 30d",
     "drawer.chatHistoryDrawer.opencode": "OpenCode",
     "drawer.chatHistoryDrawer.thisConversation": "this conversation",
+    "drawer.chatHistoryDrawer.selectChats": "Select chats",
+    "drawer.chatHistoryDrawer.selectedCount": "{count} selected",
+    "drawer.chatHistoryDrawer.selectAll": "Select all",
+    "drawer.chatHistoryDrawer.deselectAll": "Deselect all",
+    "drawer.chatHistoryDrawer.deleteSelected": {
+      "one": "Delete 1 chat",
+      "other": "Delete {count} chats"
+    },
+    "drawer.chatHistoryDrawer.deleteSelectedTitle": {
+      "one": "Delete 1 chat?",
+      "other": "Delete {count} chats?"
+    },
+    "drawer.chatHistoryDrawer.deleteSelectedBody": {
+      "one": "This permanently deletes the selected chat and its history.",
+      "other": "This permanently deletes {count} selected chats and their history."
+    },
+    "drawer.chatHistoryDrawer.andMoreChats": "and {count} more",
+    "drawer.chatHistoryDrawer.activeChatsWillStop": "Running chats in your selection will be stopped.",
+    "drawer.chatHistoryDrawer.moreActions": "Chat options",
     "drawer.profileDetail.profilePicture": "Profile Picture",
     "drawer.profileDetail.pro": "Pro",
     "drawer.profileDetail.promptCredits": "Prompt Credits",
